@@ -21,6 +21,24 @@ STATES = ['AT-1', 'AT-2', 'AT-3', 'AT-4', 'AT-5', 'AT-6', 'AT-7', 'AT-8', 'AT-9'
 # Checked 2026-10-18. No usable open hillshade finer than basemap.at in Burgenland, Niederösterreich
 # and Wien; Kärnten serves its DGM only in EPSG:31258, Salzburg's service shows a grey grid instead of
 # relief in Pinzgau, Pongau and Lungau, and the BEV ALS service requires registration.
+# Checked again 2026-12-28: for those five states Mapterhorn holds the open 1 m terrain models (Land Salzburg,
+# BEV, CC BY 4.0). Shaded here they are crisper than basemap.at in Salzburg and western Carinthia and show
+# more contrast elsewhere, so they are regional layers now.
+_MT = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'
+
+
+def _mapterhorn(codes, max_native, owner):
+    return {
+        'type': 'dem_terrarium',
+        'url': _MT,
+        'options': {
+            'clipTo': codes, 'transparentNoData': True, 'tileSize': 512, 'retryBlank': False,
+            'maxZoom': 20, 'maxNativeZoom': max_native,
+            'attribution': f'ALS DGM 1 m &copy; {owner}, CC BY 4.0 via &copy; Mapterhorn (Schummerung berechnet)'
+        }
+    }
+
+
 terrain_layers = {
     # Austria-wide shaded relief from the states' ALS terrain models (about 1 m), cached XYZ tiles up
     # to zoom 17. Opaque, so it is cut to the national border.
@@ -67,17 +85,14 @@ terrain_layers = {
     },
     # ArcGIS MapServer /export (no WMS); the resolution is not documented, plough furrows are
     # visible at 0.3 m per pixel, so it is treated as 0.5 m.
-    'ooe_dgm05': {
-        'type': 'arcgis_map',
-        'url': 'https://ags.doris.at/arcgis/rest/services/Rasterdaten/Schummerung/MapServer',
+    # DORIS' own hillshade service asks for a token since 12/2026; the same open 0.5 m model comes from Mapterhorn.
+    'ooe_dgm05_mt': {
+        'type': 'dem_terrarium',
+        'url': 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp',
         'options': {
-            'clipTo': ['AT-4'],
-            'imageFormat': 'jpg',
-            'tileSize': 512,
-            'retryBlank': False,
-            'maxZoom': 20,
+            'clipTo': ['AT-4'], 'transparentNoData': True, 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20,
             'maxNativeZoom': 18,
-            'attribution': 'ALS Schummerung &copy; Land OÖ / doris.at, CC BY 4.0'
+            'attribution': 'ALS DGM 0,5 m &copy; Land OÖ / doris.at, CC BY 4.0 via &copy; Mapterhorn (Schummerung berechnet)'
         }
     },
     'stmk_dgm1': {
@@ -97,6 +112,9 @@ terrain_layers = {
     },
 }
 
+terrain_layers['sbg_ktn_fine'] = _mapterhorn(['AT-2', 'AT-5'], 18, 'Land Salzburg / BEV')   # Carinthia: only the west
+terrain_layers['at_dgm1'] = _mapterhorn(['AT-1', 'AT-2', 'AT-3', 'AT-5', 'AT-9'], 17, 'BEV / Land Salzburg')
+
 # Bounding boxes of the clipped layers, from their outlines (the page skips layers out of view).
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
@@ -107,7 +125,8 @@ for _info in terrain_layers.values():
 # finest first (see italy.py).
 layer_logic = {
     "austria": {
-        "9": ['vbg_dgm025', 'tirol_dgm05', 'ooe_dgm05', 'stmk_dgm1', 'at_dtm'],
+        "18": ['vbg_dgm025', 'tirol_dgm05', 'ooe_dgm05_mt', 'stmk_dgm1', 'sbg_ktn_fine', 'at_dgm1', 'at_dtm'],
+        "9": ['vbg_dgm025', 'tirol_dgm05', 'ooe_dgm05_mt', 'stmk_dgm1', 'at_dgm1', 'at_dtm'],
         "0": ['at_dtm']
     }
 }
@@ -115,14 +134,16 @@ layer_logic = {
 # What the terrain panel lists (see germany.py).
 country = {'id': 'AT', 'name': 'Österreich'}
 base_relief = {'layers': ['at_dtm'], 'name': 'Grundrelief (ALS)', 'resolution': '1 m', 'source': 'basemap.at'}
+_BEV = {'layers': ['at_dgm1'], 'resolution': '1 m', 'source': 'BEV ALS-DGM via Mapterhorn'}
 regions = [
-    {'id': 'AT-1', 'name': 'Burgenland', 'layers': [], 'note': 'kein eigener Dienst, basemap.at 1 m'},
-    {'id': 'AT-2', 'name': 'Kärnten', 'layers': [], 'note': 'Dienst nur in EPSG:31258, basemap.at 1 m'},
-    {'id': 'AT-3', 'name': 'Niederösterreich', 'layers': [], 'note': 'kein eigener Dienst, basemap.at 1 m'},
-    {'id': 'AT-4', 'name': 'Oberösterreich', 'layers': ['ooe_dgm05'], 'resolution': '50 cm', 'source': 'DORIS'},
-    {'id': 'AT-5', 'name': 'Salzburg', 'layers': [], 'note': 'Landesdienst fehlerhaft, basemap.at 1 m'},
+    {'id': 'AT-1', 'name': 'Burgenland', **_BEV},
+    {'id': 'AT-2', 'name': 'Kärnten', **_BEV, 'layers': ['sbg_ktn_fine', 'at_dgm1']},
+    {'id': 'AT-3', 'name': 'Niederösterreich', **_BEV},
+    {'id': 'AT-4', 'name': 'Oberösterreich', 'layers': ['ooe_dgm05_mt'], 'resolution': '50 cm', 'source': 'Land OÖ via Mapterhorn'},
+    {'id': 'AT-5', 'name': 'Salzburg', 'layers': ['sbg_ktn_fine', 'at_dgm1'], 'resolution': '1 m',
+     'source': 'Land Salzburg ALS-DGM via Mapterhorn'},
     {'id': 'AT-6', 'name': 'Steiermark', 'layers': ['stmk_dgm1'], 'resolution': '1 m', 'source': 'GIS-Steiermark'},
     {'id': 'AT-7', 'name': 'Tirol', 'layers': ['tirol_dgm05'], 'resolution': '50 cm', 'source': 'Land Tirol'},
     {'id': 'AT-8', 'name': 'Vorarlberg', 'layers': ['vbg_dgm025'], 'resolution': '25 cm', 'source': 'VoGIS'},
-    {'id': 'AT-9', 'name': 'Wien', 'layers': [], 'note': 'nur Höhenraster, basemap.at 1 m'},
+    {'id': 'AT-9', 'name': 'Wien', **_BEV},
 ]

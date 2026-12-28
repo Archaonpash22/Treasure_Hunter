@@ -29,6 +29,7 @@ terrain_layers = {
             'transparent': True,
             'version': '1.3.0',
             'cropLeft': 1300,
+            'brightness': 1.5,   # the service draws slopes away from the light pure black
             'tileSize': 512,
             'retryBlank': False,
             'maxZoom': 20,

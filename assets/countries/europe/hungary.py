@@ -1,10 +1,16 @@
 # This module contains the terrain layer definitions and geographical bounds for Hungary.
-# Checked 2026-10-19: Hungary has no open LiDAR terrain model. Lechner Tudásközpont sells the national
-# DDM 5 m (from 1:10 000 contours) and LiDAR data through geoshop.hu; openly (CC BY 4.0, INSPIRE HVD) it
-# only publishes the DDM 25 m as a coloured hillshade WMS (geoservices/ddm25) - smoother and less detailed
-# than Copernicus GLO-30, so not used. Mapterhorn has no Hungarian source either (attribution.json
-# 2026-10-19); its tiles above grid 12 over Győr-Moson-Sopron, Nógrád, Vas and Zala only enlarge coarse
-# border data. So only Copernicus GLO-30 (30 m, a surface model: forests and buildings included) shows.
+# Checked 2026-12-27: Hungary has no open 1 m / 0.5 m LiDAR terrain model. Lechner Tudásközpont sells the
+# national DDM 5 m (from 1:10 000 contours) and LiDAR heights (5 m, Veszprém only, flown 2024); its free LiDAR
+# version is 25 m, Veszprém only. Mapterhorn has no Hungarian source; the neighbours' LiDAR in its tiles
+# reaches only about 1 km across the border (sampled), beyond that they enlarge 30 m data.
+# Openly (CC BY 4.0, INSPIRE HVD) Lechner publishes the heights of the national DDM 25 m as WCS: bare ground,
+# not LiDAR. It is the base relief; Copernicus GLO-30 (30 m surface model: forests and buildings included)
+# serves the overview zooms, where 25 m makes no difference.
+#
+# Along the Austrian border (checked 2026-12-28) Austria's models reach into Hungary: BEV 1 m LiDAR about 250 m deep
+# (1.4 km at most) and Burgenland's 5 m model about 500 m to 2 km. Sopron town, Fertod and Koszeg town lie outside.
+# The outlines HU-GS-RAND, HU-VA-RAND and HU-ZA-RAND hold exactly that strip (BEV edition 2024-09-15 plus the map
+# sheets of Burgenland within 500 m of the border); beyond it Mapterhorn only enlarges 30 m data.
 import json
 import os
 
@@ -23,7 +29,29 @@ REGIONS = ['HU-BA', 'HU-BE', 'HU-BK', 'HU-BU', 'HU-BZ', 'HU-CS', 'HU-FE', 'HU-GS
            'HU-KE', 'HU-NO', 'HU-PE', 'HU-SO', 'HU-SZ', 'HU-TO', 'HU-VA', 'HU-VE', 'HU-ZA']
 
 terrain_layers = {
-    # Base: Copernicus GLO-30 (30 m) via Mapterhorn, up to grid 12 (= zoom 13), enlarged above.
+    # Base from zoom 11: Lechner DDM 25 m, bare ground (WCS heights, hillshade computed locally). 13 m per pixel
+    # at zoom 13, enlarged above. Asked for in the national grid EOV (eov.py): the
+    # server's own Web Mercator answers are distorted at the edges and ten times bigger.
+    'hu_ddm25': {
+        'type': 'dem_wcs',
+        'url': 'https://inspire.lechnerkozpont.hu/geoserver/ows',
+        'options': {
+            'clipTo': ['hungary'],
+            'fallbackFor': REGIONS,
+            'fallbackFrom': 99,
+            'grid': 'eov',
+            'coverage': 'EL.DEM25__EL.DEM25',
+            'demResolution': 25,
+            'validRange': [0, 1100],
+            'transparentNoData': True,
+            'tileSize': 512,
+            'retryBlank': False,
+            'maxZoom': 20,
+            'maxNativeZoom': 13,
+            'attribution': 'DDM 25 m &copy; Lechner Tudásközpont, CC BY 4.0 (Schummerung berechnet)'
+        }
+    },
+    # Overview: Copernicus GLO-30 (30 m) via Mapterhorn, up to grid 12 (= zoom 13), enlarged above.
     'hu_glo30': {
         'type': 'dem_terrarium',
         'url': 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp',
@@ -40,6 +68,17 @@ terrain_layers = {
     },
 }
 
+_STRIP = [c for c in ('HU-GS', 'HU-VA', 'HU-ZA') if c + '-RAND' in outlines]
+for _code in _STRIP:
+    terrain_layers['hu_rand_' + _code[3:].lower()] = {
+        'type': 'dem_terrarium',
+        'url': 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp',
+        'options': {
+            'clipTo': [_code + '-RAND'], 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20, 'maxNativeZoom': 17,
+            'attribution': 'LiDAR 1 m / 5 m &copy; BEV, Land Burgenland, CC BY 4.0 via &copy; Mapterhorn (Schummerung berechnet)'
+        }
+    }
+
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
     _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
@@ -48,13 +87,16 @@ for _info in terrain_layers.values():
 layer_logic = {
     "hungary": {
         "0": ['hu_glo30'],
+        "11": ['hu_ddm25', 'hu_glo30'],
+        "13": ['hu_rand_' + c[3:].lower() for c in _STRIP] + ['hu_ddm25', 'hu_glo30'],
     }
 }
 
 country = {'id': 'HU', 'name': 'Ungarn'}
-base_relief = {'layers': ['hu_glo30'], 'name': 'Grundrelief', 'resolution': '30 m', 'source': 'Copernicus via Mapterhorn'}
-_NONE = {'layers': [], 'resolution': '30 m', 'source': 'nur Copernicus GLO-30',
-         'note': 'kein offenes LiDAR (Lechner DDM 5 m / LiDAR nur kostenpflichtig über geoshop.hu)'}
+base_relief = {'layers': ['hu_ddm25', 'hu_glo30'], 'name': 'Grundrelief', 'resolution': '25 m', 'source': 'Lechner DDM 25, kein LiDAR'}
+_NONE = {'layers': [], 'resolution': '25 m', 'source': 'nur Lechner DDM 25',
+         'note': 'kein offenes 1-m-LiDAR (Lechner verkauft DDM 5 m und LiDAR)'}
+_BORDER = 'LiDAR 1 m / 5 m nur im Streifen an der Grenze zum Burgenland (~0,5 km), sonst Lechner DDM 25'
 regions = [
     {'id': 'HU-BK', 'name': 'Bács-Kiskun', **_NONE},
     {'id': 'HU-BA', 'name': 'Baranya (Branau)', **_NONE},
@@ -63,7 +105,8 @@ regions = [
     {'id': 'HU-BU', 'name': 'Budapest', **_NONE},
     {'id': 'HU-CS', 'name': 'Csongrád-Csanád', **_NONE},
     {'id': 'HU-FE', 'name': 'Fejér (Weißenburg)', **_NONE},
-    {'id': 'HU-GS', 'name': 'Győr-Moson-Sopron (Raab-Wieselburg-Ödenburg)', **_NONE},
+    {'id': 'HU-GS', 'name': 'Győr-Moson-Sopron (Raab-Wieselburg-Ödenburg)', 'layers': ['hu_rand_gs'], 'resolution': '25 m', 'lidar': False,
+     'source': _BORDER},
     {'id': 'HU-HB', 'name': 'Hajdú-Bihar', **_NONE},
     {'id': 'HU-HE', 'name': 'Heves', **_NONE},
     {'id': 'HU-JN', 'name': 'Jász-Nagykun-Szolnok', **_NONE},
@@ -73,7 +116,8 @@ regions = [
     {'id': 'HU-SO', 'name': 'Somogy (Schomodei)', **_NONE},
     {'id': 'HU-SZ', 'name': 'Szabolcs-Szatmár-Bereg', **_NONE},
     {'id': 'HU-TO', 'name': 'Tolna (Tolnau)', **_NONE},
-    {'id': 'HU-VA', 'name': 'Vas (Eisenburg)', **_NONE},
+    {'id': 'HU-VA', 'name': 'Vas (Eisenburg)', 'layers': ['hu_rand_va'], 'resolution': '25 m', 'lidar': False,
+     'source': _BORDER},
     {'id': 'HU-VE', 'name': 'Veszprém (Wesprim)', **_NONE},
     {'id': 'HU-ZA', 'name': 'Zala (Sala)', **_NONE},
 ]

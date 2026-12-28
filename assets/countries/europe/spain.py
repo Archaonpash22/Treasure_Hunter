@@ -29,10 +29,11 @@ terrain_layers = {
             'attribution': 'MET 0,5 m LiDAR 2021-2023 &copy; ICGC, CC BY 4.0'
         }
     },
-    'nc_idena05': {
+    # Same data as mapa_relieve_bn, but banks and terraces stand out better (2026-12-28).
+    'nc_idena05b': {
         'url': 'https://idena.navarra.es/ogc/wms',
         'options': {
-            'clipTo': ['ES-NC'], 'layers': 'mapa_relieve_bn', 'format': 'image/png', 'transparent': True,
+            'clipTo': ['ES-NC'], 'layers': 'ELEVAC_Ras_RelieveBN_ANI_MDT', 'format': 'image/png', 'transparent': True,
             'version': '1.3.0', 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20, 'maxNativeZoom': 18,
             'attribution': 'MDT LiDAR 2024 0,5 m - Servicio proporcionado por el Gobierno de Navarra (CC BY 4.0)'
         }
@@ -72,13 +73,14 @@ terrain_layers = {
 
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
-    _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
-                                  [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]]
+    _info['options'].setdefault('bounds', [
+        [round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
+        [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]])
 
 layer_logic = {
     "spain": {
-        "18": ['ct_icgc05', 'nc_idena05', 'es_mdt05', 'ga_ideg1m', 'es_mdt02'],
-        "8": ['ct_icgc05', 'nc_idena05', 'ga_ideg1m', 'es_mdt02'],
+        "18": ['ct_icgc05', 'nc_idena05b', 'es_mdt05', 'ga_ideg1m', 'es_mdt02'],
+        "8": ['ct_icgc05', 'nc_idena05b', 'ga_ideg1m', 'es_mdt02'],
         "0": ['es_mdt02'],
     }
 }
@@ -105,6 +107,6 @@ regions = [
     {'id': 'ES-MD', 'name': 'Madrid', **_PNOA},
     {'id': 'ES-ML', 'name': 'Melilla', **_PNOA},
     {'id': 'ES-MC', 'name': 'Murcia', **_PNOA},
-    {'id': 'ES-NC', 'name': 'Navarra', 'layers': ['nc_idena05'], 'resolution': '50 cm', 'source': 'IDENA (LiDAR 2024)'},
+    {'id': 'ES-NC', 'name': 'Navarra', 'layers': ['nc_idena05b'], 'resolution': '50 cm', 'source': 'IDENA (LiDAR 2024)'},
     {'id': 'ES-VC', 'name': 'Valencia', **_PNOA},
 ]

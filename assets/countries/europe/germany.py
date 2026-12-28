@@ -71,20 +71,14 @@ terrain_layers = {
     },
     # Saarland: hillshade from the 2025 laser data (DGM1, rendered ~0.5 m). The URL is the
     # geoportal's public Mapbender proxy for "WMS SL Digitale Geländemodelle".
-    'sl_dgm1': {
-        'url': 'https://geoportal.saarland.de/owsproxy/00000000000000000000000000000000/f9406651c1de911d4ddf11f0d5abc43d',
+    # The state's hillshade service only answers empty pictures since 12/2026; heights from Mapterhorn instead.
+    'sl_dgm_mt': {
+        'type': 'dem_terrarium',
+        'url': 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp',
         'options': {
-            'clipTo': ['DE-SL'],
-            'layers': 'sl_shaded_relief_2025',
-            'preferPng': True,  # this server's JPEG is high quality and larger than its PNG
-            'format': 'image/png',
-            'transparent': True,
-            'tileSize': 512,
-            'retryBlank': False,
-            'version': '1.1.1',
-            'maxZoom': 20,
+            'clipTo': ['DE-SL'], 'transparentNoData': True, 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20,
             'maxNativeZoom': 18,
-            'attribution': 'LiDAR DGM Schummerung &copy; GeoBasis DE/LVGL-SL (2025), dl-de/by-2-0'
+            'attribution': 'DGM &copy; GeoBasis DE/LVGL-SL, dl-de/by-2-0 via &copy; Mapterhorn (Schummerung berechnet)'
         }
     },
     'rp_dgm1': {
@@ -178,21 +172,8 @@ terrain_layers = {
     # computes the hillshade itself (dem_shade.py). They therefore need the local tile cache.
     # Sachsen-Anhalt: WMS with a Float32 GeoTIFF format. Outside the state the TIFF holds junk
     # values, which validRange and the state mask take care of.
-    'st_dgm1': {
-        'type': 'dem_wms',
-        'url': 'https://www.geodatenportal.sachsen-anhalt.de/ows_WMS_ST_DGM1',
-        'options': {
-            'clipTo': ['DE-ST'],
-            'layers': 'ST_DGM1',
-            'version': '1.3.0',
-            'demFormat': 'image/tiff',
-            'tileSize': 512,
-            'retryBlank': False,
-            'maxZoom': 20,
-            'maxNativeZoom': 17,
-            'attribution': 'DGM1 &copy; GeoBasis-DE / LVermGeo ST, dl-de/by-2-0 (Schummerung berechnet)'
-        }
-    },
+    # The state's WMS answers coloured pictures instead of heights since 12/2026; its DGM1 comes from Mapterhorn.
+    'st_dgm1_mt': _mapterhorn('DE-ST', 'DGM1 &copy; GeoBasis-DE / LVermGeo ST, dl-de/by-2-0'),
     # Hessen: WCS (rasdaman) with coarser pyramid coverages for low zooms. Its answers are slightly
     # larger than requested; dem_shade resamples them onto the tile grid via the GeoTIFF tags.
     'he_dgm1': {
@@ -302,7 +283,7 @@ for _code, _rings in _state_outlines.items():
 state_lidar_layers = [
     ('bw_dgm025', 9),
     ('nw_dgm025', 9),
-    ('sl_dgm1', 9),
+    ('sl_dgm_mt', 9),
     ('sn_dgm1', 9),
     ('bb_be_dgm1', 9),
     ('hh_dgm1', 9),
@@ -312,7 +293,7 @@ state_lidar_layers = [
     ('sh_dgm1_mt', 9),
     ('hb_dgm1', 9),
     ('ni_dgm1_mt', 9),
-    ('st_dgm1', 9),    # shaded locally from heights
+    ('st_dgm1_mt', 9),
     ('he_dgm1', 11),   # shaded locally; below zoom 11 the WCS takes far too long
 ]
 
@@ -352,9 +333,9 @@ regions = [
     {'id': 'DE-NI', 'name': 'Niedersachsen', 'layers': ['ni_dgm1_mt'], 'resolution': '1 m', 'source': 'LGLN via Mapterhorn (berechnet)'},
     {'id': 'DE-NW', 'name': 'Nordrhein-Westfalen', 'layers': ['nw_dgm025'], 'resolution': '25 cm', 'source': 'Geobasis NRW'},
     {'id': 'DE-RP', 'name': 'Rheinland-Pfalz', 'layers': ['rp_dgm1'], 'resolution': '1 m', 'source': 'LVermGeo'},
-    {'id': 'DE-SL', 'name': 'Saarland', 'layers': ['sl_dgm1'], 'resolution': '50 cm', 'source': 'LVGL'},
+    {'id': 'DE-SL', 'name': 'Saarland', 'layers': ['sl_dgm_mt'], 'resolution': '50 cm', 'source': 'LVGL via Mapterhorn'},
     {'id': 'DE-SN', 'name': 'Sachsen', 'layers': ['sn_dgm1'], 'resolution': '1 m', 'source': 'GeoSN'},
-    {'id': 'DE-ST', 'name': 'Sachsen-Anhalt', 'layers': ['st_dgm1'], 'resolution': '1 m', 'source': 'LVermGeo (berechnet)'},
+    {'id': 'DE-ST', 'name': 'Sachsen-Anhalt', 'layers': ['st_dgm1_mt'], 'resolution': '1 m', 'source': 'LVermGeo (berechnet)'},
     {'id': 'DE-SH', 'name': 'Schleswig-Holstein', 'layers': ['sh_dgm1_mt'], 'resolution': '1 m', 'source': 'LVermGeo SH via Mapterhorn (berechnet)'},
     {'id': 'DE-TH', 'name': 'Thüringen', 'layers': ['th_dgm1'], 'resolution': '1 m', 'source': 'TLBG via Mapterhorn (berechnet)'},
 ]

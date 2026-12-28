@@ -5,3 +5,10 @@ __pycache__/
 border_cache/
 tools/_cache/
 tile_cache/
+
+# personal data and generated files
+markers.json*
+markers.backup.json
+map.html
+updates/
+*.pem

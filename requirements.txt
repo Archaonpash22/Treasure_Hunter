@@ -6,3 +6,4 @@ numpy
 pillow
 psutil
 segno
+cryptography

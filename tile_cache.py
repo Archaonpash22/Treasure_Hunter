@@ -22,7 +22,9 @@ import requests
 from requests.adapters import HTTPAdapter
 
 import dem_analysis
+import monuments
 import dem_shade
+import grid_tiles
 from PyQt6.QtCore import QThread, pyqtSignal
 
 ORIGIN_SHIFT = 20037508.342789244  # half the circumference of the Web-Mercator world
@@ -188,6 +190,7 @@ def build_upstream_url(layer_info, z, x, y):
         'width': size + crop, 'height': size,
         'crs' if version == '1.3.0' else 'srs': 'EPSG:3857',
         'bbox': f"{minx},{miny},{maxx},{maxy}",
+        **opts.get('extraParams', {}),   # e.g. SLD_BODY: a hillshade style of our own (geoserver_sld.py)
     }
     if url.endswith('?') or url.endswith('&'):
         sep = ''
@@ -220,16 +223,47 @@ def _crop_watermark(data, content_type, size):
         return data, content_type
 
 
-def _to_grayscale(data, content_type):
-    """Grey version of a tinted hillshade tile (keeps transparency), so all regions look alike."""
+def _to_grayscale(data, content_type, gamma=None, stretch=None):
+    """Grey version of a tinted hillshade tile (keeps transparency), so all regions look alike.
+
+    gamma above 1 darkens a pale picture, so that fine relief stands out; stretch (grey, factor, new grey) spreads
+    the tones around one grey value."""
     if dem_shade.Image is None:
         return data, content_type
     import io
     try:
         rgba = dem_shade.Image.open(io.BytesIO(data)).convert('RGBA')
         grey, alpha = rgba.convert('L'), rgba.getchannel('A')
+        if stretch:
+            mid, factor, target = stretch
+            grey = grey.point([max(0, min(255, round((v - mid) * factor + target))) for v in range(256)])
+        if gamma:
+            grey = grey.point([round(255 * (v / 255) ** gamma) for v in range(256)])
         out = io.BytesIO()
         (grey if alpha.getextrema() == (255, 255) else dem_shade.Image.merge('LA', (grey, alpha))).save(out, 'PNG')
+        return out.getvalue(), 'image/png'
+    except Exception:
+        return data, content_type
+
+
+def _fill_shadows(data, content_type):
+    """Black instead of see-through for deep shadows that a service stored as transparent pixels.
+
+    Those are small holes inside the picture; the area outside the data stays transparent."""
+    if dem_shade.Image is None:
+        return data, content_type
+    import io
+    from PIL import ImageFilter
+    try:
+        rgba = dem_shade.Image.open(io.BytesIO(data)).convert('RGBA')
+        alpha = rgba.getchannel('A')
+        if alpha.getextrema()[0] == 255:
+            return data, content_type
+        near = alpha.filter(ImageFilter.BoxBlur(12)).point([255 if v > 128 else 0 for v in range(256)])
+        grey = dem_shade.Image.new('L', rgba.size, 0)
+        grey.paste(rgba.convert('L'), mask=alpha)
+        out = io.BytesIO()
+        dem_shade.Image.merge('LA', (grey, dem_shade.ImageChops.lighter(alpha, near))).save(out, 'PNG')
         return out.getvalue(), 'image/png'
     except Exception:
         return data, content_type
@@ -318,6 +352,8 @@ class TileCache:
             return self._get_dem_tile(key, info, z, x, y, path, cached)
         if info.get('type') == 'dem_analysis':
             return self._get_analysis_tile(key, info, z, x, y, path)
+        if info.get('type') == 'grid_tiles':
+            return self._get_grid_tile(key, info, z, x, y, path)
         url = build_upstream_url(info, z, x, y)
         retry_blank = info.get('options', {}).get('retryBlank', True)
         for attempt in range(2):
@@ -327,6 +363,8 @@ class TileCache:
                 response, error = None, str(exc)
             else:
                 content_type = response.headers.get('Content-Type', '')
+                if response.content[:4] in (b'\x89PNG', b'\xff\xd8\xff\xe0'):
+                    content_type = self._content_type(response.content)   # some servers label tiles wrongly
                 error = None
                 if response.status_code != 200 or not content_type.startswith('image/'):
                     error = f'upstream {response.status_code} {content_type[:40]}'
@@ -338,11 +376,17 @@ class TileCache:
                 return cached, self._content_type(cached), 'cache'
             return self._fail(key, z, x, y, error)
         data = response.content
+        if len(data) == info.get('options', {}).get('noDataSize'):   # a "no data here" picture
+            return None, None, 'keine Daten'
         if info.get('type') == 'wms_crop':
             data, content_type = _crop_watermark(data, content_type, tile_size_of(info))
         if info.get('options', {}).get('grayscale'):
-            data, content_type = _to_grayscale(data, content_type)
-        self._store(path, data)
+            data, content_type = _to_grayscale(data, content_type, info['options'].get('gamma'),
+                                               info['options'].get('stretch'))
+        if info.get('options', {}).get('fillShadows'):
+            data, content_type = _fill_shadows(data, content_type)
+        if not info.get('options', {}).get('noStore'):   # provider does not allow keeping tiles
+            self._store(path, data)
         self._count('network')
         return data, content_type.split(';')[0], 'network'
 
@@ -381,6 +425,22 @@ class TileCache:
         self._store(path, data)
         self._count('network')
         return data, 'image/jpeg', 'network'
+
+    def _get_grid_tile(self, key, info, z, x, y, path):
+        """Tile redrawn from a tile cache in a national grid (see grid_tiles.py)."""
+        if grid_tiles.np is None:
+            return self._fail(key, z, x, y, 'numpy/Pillow fehlen (pip install -r requirements.txt)')
+        size = tile_size_of(info)
+        bbox = tile_bounds_3857(z - zoom_shift(size), x, y)
+        try:
+            data = grid_tiles.render(info, bbox, size, self.session)
+        except Exception as exc:
+            return self._fail(key, z, x, y, str(exc)[:120])
+        if data is None:
+            return None, None, 'keine Daten'
+        self._store(path, data)
+        self._count('network')
+        return data, self._content_type(data), 'network'
 
     def _store(self, path, data):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -449,6 +509,13 @@ class _TileHandler(BaseHTTPRequestHandler):
             self._send(200, body, 'application/json', [('Cache-Control', 'max-age=86400'),
                                                       ('Access-Control-Allow-Origin', '*')])
             return
+        if len(parts) == 2 and parts[0] == 'monuments' and parts[1] in monuments.SOURCES:
+            try:
+                body, status, kind = monuments.load(parts[1], self.cache.cache_dir, self.cache.session), 200, 'application/json'
+            except Exception as exc:
+                body, status, kind = str(exc)[:200].encode('utf-8', 'replace'), 502, 'text/plain; charset=utf-8'
+            self._send(status, body, kind, [('Cache-Control', 'no-store'), ('Access-Control-Allow-Origin', '*')])
+            return
         if parts == ['status']:
             self._send(200, json.dumps(self.cache.summary()).encode('utf-8'), 'application/json',
                        [('Cache-Control', 'no-store')])
@@ -463,7 +530,8 @@ class _TileHandler(BaseHTTPRequestHandler):
                 return
             data, content_type, source = self.cache.get_tile(key, z, x, y)
             if data is None:
-                self._send(404, source.encode('utf-8', 'replace'), 'text/plain', [('Cache-Control', 'no-store')])
+                self._send(404, source.encode('utf-8', 'replace'), 'text/plain; charset=utf-8',
+                           [('Cache-Control', 'no-store'), ('Access-Control-Allow-Origin', '*')])
                 return
             # CORS lets the page read tile pixels on a canvas (layers with 'whiteToAlpha').
             self._send(200, data, content_type, [('Cache-Control', 'max-age=3600'), ('X-Tile-Source', source),
@@ -535,7 +603,7 @@ def plan_download(cache, bbox, stacks, min_zoom, max_zoom):
         for entry in keys:
             key, clip = (entry[0], entry[1]) if isinstance(entry, (list, tuple)) else (entry, None)
             info = cache.layers.get(key)
-            if not info:
+            if not info or info.get('options', {}).get('noBulk'):   # provider forbids mass downloads
                 continue
             # Above maxNativeZoom the map enlarges tiles of that zoom instead of loading new ones.
             native = info.get('options', {}).get('maxNativeZoom')

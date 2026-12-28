@@ -5,6 +5,7 @@ start.bat alive, and keeps the tile-cache ports and the DevTools port busy. On s
 every other instance (and its console); on exit it ends its own helper processes so nothing lingers.
 """
 import os
+import sys
 
 try:
     import psutil
@@ -19,6 +20,8 @@ _START_BAT = os.path.normcase(os.path.join(APP_DIR, 'start.bat'))
 def _is_app_process(proc):
     """python running this app's main.py, or the console running its start.bat."""
     try:
+        if getattr(sys, 'frozen', False):  # installed app: only other instances of the same exe
+            return os.path.normcase(proc.exe()) == os.path.normcase(sys.executable)
         name = (proc.name() or '').lower()
         cmd = proc.cmdline()
     except (psutil.Error, OSError):

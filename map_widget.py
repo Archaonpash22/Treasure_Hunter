@@ -1,3 +1,4 @@
+import base64
 import os
 import json
 import webbrowser
@@ -7,12 +8,24 @@ from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtCore import QUrl, pyqtSlot, QObject, pyqtSignal
 
+import app_paths
 # Import asset modules
 from assets import map_assets
+from ui.icons import SITE_GLYPHS
 
 # Define paths for local files
 ROOT_DIR = os.path.dirname(__file__)
-HTML_MAP_FILE = os.path.join(ROOT_DIR, "map.html")
+HTML_MAP_FILE = os.path.join(app_paths.DATA_DIR, "map.html")
+
+
+def embed_icon(icon):
+    """The Leaflet icon with its SVG file as a data URI: the page may not load images from the disk."""
+    url = icon['iconUrl']
+    if url.startswith('data:'):
+        return icon
+    with open(os.path.join(ROOT_DIR, *url.split('/')), 'rb') as f:
+        return {**icon, 'iconUrl': 'data:image/svg+xml;base64,' + base64.b64encode(f.read()).decode()}
+
 
 class MapBridge(QObject):
     log_requested = pyqtSignal(str)
@@ -100,17 +113,18 @@ class MapWidget(QWidget):
 
     def create_map_html_file(self):
         utfgrid_script_content = """
-        L.Util.ajax=function(t,e){"use strict";if(void 0===window.XMLHttpRequest)window.XMLHttpRequest=function(){try{return new ActiveXObject("Microsoft.XMLHTTP.6.0")}catch(t){try{return new ActiveXObject("Microsoft.XMLHTTP.3.0")}catch(t){throw new Error("XMLHttpRequest is not supported")}}};var i=new window.XMLHttpRequest;i.open("GET",t),i.onreadystatechange=function(){4===i.readyState&&200===i.status&&(window.JSON?e(JSON.parse(i.responseText)):e(eval("("+i.responseText+")")))},i.send(null)};L.UtfGrid=(L.Layer||L.Class).extend({options:{subdomains:"abc",minZoom:0,maxZoom:18,tileSize:256,resolution:4,useJsonP:!0,pointerCursor:!0},_mouseOn:null,initialize:function(t,e){L.Util.setOptions(this,e),this._url=t,this._cache={},this.options.useJsonP&&(this._windowKey="_l_utfgrid_"+L.stamp(this),window[this._windowKey]={})},onAdd:function(t){this._map=t,this._container=this._map._container,this._update();var e=this._map.getZoom();this.options.minZoom<e&&this.options.maxZoom>e&&this._addEvents()},onRemove:function(){this._removeEvents(),this._mouseOn=null,this.options.useJsonP&&delete window[this._windowKey]},createTile:function(t){return this._loadTile(t),document.createElement("div")},_loadTile:function(t){var e=this.getTileUrl(t),i=this._tileCoordsToKey(t);this._cache[i]||(this.options.useJsonP?this._loadJsonP(e,i):L.Util.ajax(e,L.bind(function(t){this._cache[i]=t,this._update()},this)))},_loadJsonP:function(t,e){var i=document.getElementsByTagName("head")[0],s=document.createElement("script");return window[this._windowKey][e]=L.bind(function(t){this._cache[e]=t,delete window[this._windowKey][e],i.removeChild(s),this._update()},this),s.type="text/javascript",s.src=t,i.appendChild(s),s},_addEvents:function(){L.DomEvent.on(this._container,"mousemove",this._onMouseMove,this),L.DomEvent.on(this._map,"click",this._onClick,this),L.DomEvent.on(this._map,"zoomend",this._onZoom,this),L.DomEvent.on(this._map,"moveend",this._onMove,this)},_removeEvents:function(){L.DomEvent.off(this._container,"mousemove",this._onMouseMove,this),L.DomEvent.off(this._map,"click",this._onClick,this),L.DomEvent.off(this._map,"zoomend",this._onZoom,this),L.DomEvent.off(this._map,"moveend",this._onMove,this)},_onZoom:function(){this._cache={},this._update()},_onMove:function(){this._update()},_onMouseMove:function(t){var e=this._objectForEvent(t);e&&e.id!==(this._mouseOn&&this._mouseOn.id)?(this._fire("mouseover",this._mouseOn=e),this.options.pointerCursor&&(this._container.style.cursor="pointer")):e||!this._mouseOn||(this._fire("mouseout",this._mouseOn),this._mouseOn=null,this.options.pointerCursor&&(this._container.style.cursor=""))},_onClick:function(t){var e=this._objectForEvent(t);e&&this._fire("click",e)},_objectForEvent:function(t){var e=this._map.project(t.latlng),tile=this._getTile(e);if(!tile)return null;var i=Math.floor((e.x-tile.x)/this.options.resolution),s=Math.floor((e.y-tile.y)/this.options.resolution),o=tile.grid.length-1;if(i<0||i>o||s<0||s>o)return null;var n=this._utfDecode(tile.grid[s].charCodeAt(i)),r=tile.data[n];return r?L.Util.extend({latlng:t.latlng,id:n},r):null},_getTile:function(t){var e=this._getTileCoords(t),i=this._tileCoordsToKey(e),s=this._cache[i];return s?((s.x=this._getTilePoint(e).x),(s.y=this._getTilePoint(e).y)):this._loadTile(e),s},_getTileCoords:function(t){return{x:Math.floor(t.x/this.options.tileSize),y:Math.floor(t.y/this.options.tileSize),z:this._map.getZoom()}},_getTilePoint:function(t){return{x:t.x*this.options.tileSize,y:t.y*this.options.tileSize}},_tileCoordsToKey:function(t){return t.z+"/"+t.x+"/"+t.y},_update:function(){var t=this._map.getPixelBounds(),e=this._map.getZoom();if(!(e>this.options.maxZoom||e<this.options.minZoom)){var i=this._getTileCoords(t.min),s=this._getTileCoords(t.max);for(var o=i.x;o<=s.x;o++)for(var n=i.y;n<=s.y;n++)this._loadTile({x:o,y:n,z:e})}},_utfDecode:function(t){return t>=93&&t--,t>=35&&t--,t-32},getTileUrl:function(t){var e=L.Util.template(this._url,L.Util.extend({s:L.TileLayer.prototype._getSubdomain.call(this,t),z:t.z,x:t.x,y:t.y},this.options));return this.options.useJsonP?e+"?callback="+this._windowKey+"."+this._tileCoordsToKey(t):e},addLayer:function(){},removeLayer:function(){},_fire:L.Evented.prototype.fire});L.utfGrid=function(t,e){return new L.UtfGrid(t,e)};
+        L.Util.ajax=function(t,e){"use strict";if(void 0===window.XMLHttpRequest)window.XMLHttpRequest=function(){try{return new ActiveXObject("Microsoft.XMLHTTP.6.0")}catch(t){try{return new ActiveXObject("Microsoft.XMLHTTP.3.0")}catch(t){throw new Error("XMLHttpRequest is not supported")}}};var i=new window.XMLHttpRequest;i.open("GET",t),i.onreadystatechange=function(){4===i.readyState&&200===i.status&&(window.JSON?e(JSON.parse(i.responseText)):e(eval("("+i.responseText+")")))},i.send(null)};L.UtfGrid=(L.Layer||L.Class).extend({options:{subdomains:"abc",minZoom:0,maxZoom:18,tileSize:256,resolution:4,useJsonP:!0,pointerCursor:!0},_mouseOn:null,initialize:function(t,e){L.Util.setOptions(this,e),this._url=t,this._cache={},this.options.useJsonP&&(this._windowKey="_l_utfgrid_"+L.stamp(this),window[this._windowKey]={})},onAdd:function(t){this._map=t,this._container=this._map._container,this._update();var e=this._map.getZoom();this.options.minZoom<e&&this.options.maxZoom>e&&this._addEvents()},onRemove:function(){this._removeEvents(),this._mouseOn=null,this.options.useJsonP&&delete window[this._windowKey]},createTile:function(t){return this._loadTile(t),document.createElement("div")},_loadTile:function(t){var e=this.getTileUrl(t),i=this._tileCoordsToKey(t);this._cache[i]||(this.options.useJsonP?this._loadJsonP(e,i):L.Util.ajax(e,L.bind(function(t){this._cache[i]=t,this._update()},this)))},_loadJsonP:function(t,e){var i=document.getElementsByTagName("head")[0],s=document.createElement("script");return window[this._windowKey][e]=L.bind(function(t){this._cache[e]=t,delete window[this._windowKey][e],i.removeChild(s),this._update()},this),s.type="text/javascript",s.src=t,i.appendChild(s),s},_addEvents:function(){L.DomEvent.on(this._container,"mousemove",this._onMouseMove,this),L.DomEvent.on(this._map,"click",this._onClick,this),L.DomEvent.on(this._map,"zoomend",this._onZoom,this),L.DomEvent.on(this._map,"moveend",this._onMove,this)},_removeEvents:function(){L.DomEvent.off(this._container,"mousemove",this._onMouseMove,this),L.DomEvent.off(this._map,"click",this._onClick,this),L.DomEvent.off(this._map,"zoomend",this._onZoom,this),L.DomEvent.off(this._map,"moveend",this._onMove,this)},_onZoom:function(){this._cache={},this._update()},_onMove:function(){this._update()},_onMouseMove:function(t){var e=this._objectForEvent(t);e&&e.id!==(this._mouseOn&&this._mouseOn.id)?(this._fire("mouseover",this._mouseOn=e),this.options.pointerCursor&&(this._container.style.cursor="pointer")):e||!this._mouseOn||(this._fire("mouseout",this._mouseOn),this._mouseOn=null,this.options.pointerCursor&&(this._container.style.cursor=""))},_onClick:function(t){var e=this._objectForEvent(t);e&&this._fire("click",e)},_objectForEvent:function(t){t.latlng||(t.latlng=this._map.mouseEventToLatLng(t));var e=this._map.project(t.latlng),tile=this._getTile(e);if(!tile)return null;var i=Math.floor((e.x-tile.x)/this.options.resolution),s=Math.floor((e.y-tile.y)/this.options.resolution),o=tile.grid.length-1;if(i<0||i>o||s<0||s>o)return null;var n=this._utfDecode(tile.grid[s].charCodeAt(i)),r=tile.data[n];return r?L.Util.extend({latlng:t.latlng,id:n},r):null},_getTile:function(t){var e=this._getTileCoords(t),i=this._tileCoordsToKey(e),s=this._cache[i];return s?((s.x=this._getTilePoint(e).x),(s.y=this._getTilePoint(e).y)):this._loadTile(e),s},_getTileCoords:function(t){return{x:Math.floor(t.x/this.options.tileSize),y:Math.floor(t.y/this.options.tileSize),z:this._map.getZoom()}},_getTilePoint:function(t){return{x:t.x*this.options.tileSize,y:t.y*this.options.tileSize}},_tileCoordsToKey:function(t){return t.z+"/"+t.x+"/"+t.y},_update:function(){var t=this._map.getPixelBounds(),e=this._map.getZoom();if(!(e>this.options.maxZoom||e<this.options.minZoom)){var i=this._getTileCoords(t.min),s=this._getTileCoords(t.max);for(var o=i.x;o<=s.x;o++)for(var n=i.y;n<=s.y;n++)this._loadTile({x:o,y:n,z:e})}},_utfDecode:function(t){return t>=93&&t--,t>=35&&t--,t-32},getTileUrl:function(t){var e=L.Util.template(this._url,L.Util.extend({s:L.TileLayer.prototype._getSubdomain.call(this,t),z:t.z,x:t.x,y:t.y},this.options));return this.options.useJsonP?e+"?callback="+this._windowKey+"."+this._tileCoordsToKey(t):e},addLayer:function(){},removeLayer:function(){},_fire:L.Evented.prototype.fire});L.utfGrid=function(t,e){return new L.UtfGrid(t,e)};
         """
 
         js_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "js")
         # Provides window.setCompareMode / setCompareSide / setCompareRatio (CompareSlider clip of terrainPane).
         compare_script_content = ""
-        for name in ("compare_slider.js", "compare_overlay.js"):
+        for name in ("compare_slider.js", "compare_overlay.js", "satellite_labels.js", "terrain_tone.js", "monument_areas.js"):
             with open(os.path.join(js_dir, name), encoding="utf-8") as f:
                 compare_script_content += f.read() + "\n"
 
-        icons_json = json.dumps(map_assets.icons)
+        icons_json = json.dumps({key: embed_icon(icon) for key, icon in map_assets.icons.items()})
+        site_glyphs_json = json.dumps(SITE_GLYPHS)
         colors_json = json.dumps(map_assets.culture_colors)
         # With the tile cache running, the page only gets the national outlines; the detailed region borders
         # (several MB per country) are fetched from the cache when a layer clipped to them is first shown.
@@ -165,6 +179,10 @@ class MapWidget(QWidget):
                     padding: 3px 8px 3px 7px; color: #e6e1d6; font: 600 11px 'Segoe UI', sans-serif;
                     box-shadow: 0 1px 4px rgba(0,0,0,.35);
                 }}
+                .leaflet-terrain-pane .leaflet-tile {{ filter: var(--tone, none); }}
+                .map-notice {{ background: rgba(17,19,22,.92); color: #e6e1d6; border: 1px solid #e0b23c; border-radius: 4px;
+                              padding: 7px 12px; font: 12px sans-serif; max-width: 420px; position: absolute; top: 14px; left: 50%;
+                              transform: translateX(-50%); z-index: 1000; pointer-events: none; display: none; }}
                 .active-chip:hover {{ border-color: #d4a24c; }}
                 .active-chip .dot {{ width: 8px; height: 8px; border-radius: 50%; flex: none; background: #6fbf73; }}
                 .active-chip.wait .dot {{ background: #e0b23c; }}
@@ -190,17 +208,21 @@ class MapWidget(QWidget):
             var activeLayersBox = null;
             const MONUMENT_WMS = 'https://geoservices.bayern.de/od/wms/gdi/v1/denkmal';
             var baseLayers = {{}};
+            var satelliteLabels = null;
+            var areas = null;   // registered sites of whole countries (monument_areas.js)
             var terrainLayers = {{}};
             var poiLayers = {{}};
             var permanentMarkers = {{}};
             var isTerrainAutoMode = false;
             var currentTerrainOpacity = 0.7;
+            var currentTerrainBrightness = 100;
             var allPoiDataFromPython = {{}};
             var borderLayers = {{}};
 
             const terrainData = {terrain_data_json};
             const tileProxy = {tile_proxy_json};
             const icons_data = {icons_json};
+            const siteGlyphs = {site_glyphs_json};
             const cultureColors = {colors_json};
             const icons = {{}};
 
@@ -251,6 +273,18 @@ class MapWidget(QWidget):
                     attribution: 'Tiles © Esri', maxNativeZoom: 19, maxZoom: 20
                 }});
 
+                // The same picture with OpenStreetMap names, waters and paths (assets/js/satellite_labels.js). The
+                // names lie above the LiDAR, so they stay readable when it is switched on.
+                map.createPane('labelPane').style.zIndex = 480;
+                map.getPane('labelPane').style.pointerEvents = 'none';
+                satelliteLabels = L.satelliteLabels('labelPane', log);
+                baseLayers['Satellit + Karte'] = L.layerGroup([
+                    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}', {{
+                        attribution: 'Tiles © Esri', maxNativeZoom: 19, maxZoom: 20
+                    }}),
+                    satelliteLabels
+                ]);
+
                 baseLayers['Topographisch'] = L.tileLayer('https://{{s}}.tile.opentopomap.org/{{z}}/{{x}}/{{y}}.png', {{
                     attribution: 'Map data: © OpenStreetMap contributors, SRTM | Map style: © OpenTopoMap (CC-BY-SA)', maxNativeZoom: 17, maxZoom: 20
                 }});
@@ -288,6 +322,16 @@ class MapWidget(QWidget):
                 map.getPane('analysisPane').style.pointerEvents = 'none';
                 map.createPane('monumentPane').style.zIndex = 470;
                 map.getPane('monumentPane').style.pointerEvents = 'none';
+                if (tileProxy && tileProxy.ports && tileProxy.ports.length) {{
+                    areas = monumentAreas(map, 'monumentPane', code => 'http://' + tileProxy.host + ':' + tileProxy.ports[0] + '/monuments/' + code,
+                        (code, e) => {{ log('Bodendenkmäler ' + code + ': ' + e.message);
+                                       showNotice('Die Bodendenkmäler sind gerade nicht erreichbar.'); setTimeout(() => showNotice(''), 6000); }});
+                    map.on('click', e => {{
+                        const hits = activeHidden.monuments ? [] : areas.hitsAt(e.latlng);
+                        if (hits.length) L.popup({{ maxWidth: 360 }}).setLatLng(e.latlng).setContent(areas.popupHtml(hits)
+                            + '<div style="margin-top:6px;color:#d0705f;font-size:12px">Geschützt: Graben und Sondengehen nur mit Erlaubnis.</div>').openOn(map);
+                    }});
+                }}
                 map.createPane('borderPane').style.zIndex = 500;
                 map.createPane('routePane').style.zIndex = 520;   // above terrain, monuments and borders
                 map.getPane('routePane').style.pointerEvents = 'none';
@@ -304,6 +348,7 @@ class MapWidget(QWidget):
                                 analysisLayers[layerKey] = L.tileLayer('http://' + tileProxy.host + ':{{s}}/tile/' + layerKey + '/{{z}}/{{x}}/{{y}}.png',
                                     {{ ...layerInfo.options, subdomains: tileProxy.ports.map(String), pane: 'analysisPane', keepBuffer: 2 }});
                                 analysisLayers[layerKey].on('tileloadstart tileload tileerror tileunload', scheduleLoadingReport);
+                                analysisLayers[layerKey].on('load', checkAnalysis);
                             }}
                             continue;
                         }}
@@ -323,7 +368,7 @@ class MapWidget(QWidget):
                                 }} else {{
                                     terrainLayers[layerKey] = L.tileLayer(tileTemplate, proxyOptions);
                                 }}
-                            }} else if (['dem_wms', 'dem_wcs', 'arcgis_map'].includes(layerInfo.type)) {{
+                            }} else if (['dem_wms', 'dem_wcs', 'arcgis_map', 'grid_tiles'].includes(layerInfo.type)) {{
                                 continue;  // only through the tile cache (it computes / converts these tiles)
                             }} else if (layerInfo.type === 'arcgis_image') {{
                                 terrainLayers[layerKey] = L.tileLayer.arcgisImage(layerInfo.url, layerOptions);
@@ -451,7 +496,7 @@ class MapWidget(QWidget):
             function getClipShape(codes) {
                 const id = codes.join('+');
                 if (clipShapes[id]) return clipShapes[id];
-                const rings = [], chunks = [];
+                const rings = [], chunks = [], boxes = [];
                 for (const code of codes) {
                     {
                         const rs = loadedOutlines[code];
@@ -463,7 +508,7 @@ class MapWidget(QWidget):
                                 pts[2 * i] = p.x; pts[2 * i + 1] = p.y;
                             });
                             rings.push(pts);
-                            const n = r.length;
+                            const n = r.length, first = chunks.length;
                             for (let a = 0; a < n; a += 128) {
                                 const b = Math.min(a + 128, n);  // edges a..b-1, the last one closes the ring
                                 let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -474,10 +519,13 @@ class MapWidget(QWidget):
                                 }
                                 chunks.push({ pts, n, a, b, x0, y0, x1, y1 });
                             }
+                            const own = chunks.slice(first);
+                            boxes.push([Math.min(...own.map(c => c.x0)), Math.min(...own.map(c => c.y0)),
+                                        Math.max(...own.map(c => c.x1)), Math.max(...own.map(c => c.y1))]);
                         }
                     }
                 }
-                return (clipShapes[id] = { rings, chunks });
+                return (clipShapes[id] = { rings, chunks, boxes });
             }
 
             // 'out', 'in' or 'border' for a rectangle in zoom-0 world pixels.
@@ -571,7 +619,11 @@ class MapWidget(QWidget):
                             // Keep only the pixels inside the state.
                             ctx.globalCompositeOperation = 'destination-in';
                             ctx.beginPath();
-                            for (const pts of clip.rings) {
+                            for (let r = 0; r < clip.rings.length; r++) {
+                                // Only rings that reach this tile: Norway alone has more than a thousand islands.
+                                const pts = clip.rings[r], box = clip.boxes[r];
+                                if (box[2] * scale < ox || box[0] * scale > ox + size.x ||
+                                    box[3] * scale < oy || box[1] * scale > oy + size.y) continue;
                                 for (let i = 0; i < pts.length; i += 2) {
                                     const x = pts[i] * scale - ox, y = pts[i + 1] * scale - oy;
                                     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
@@ -759,10 +811,7 @@ class MapWidget(QWidget):
                 }
                 // Opacity is applied once to the whole pane, so stacked layers composite exactly.
                 map.getPane('terrainPane').style.opacity = currentTerrainOpacity;
-
-                const mapContainer = map.getContainer();
-                let filterStyle = (zoom >= 15 && targetKeys.length) ? 'brightness(70%) contrast(120%)' : 'none';
-                mapContainer.style.filter = filterStyle;
+                applyTerrainTone();
             }
 
             window.updateBorderLayer = function(level, geoJsonData) {
@@ -925,12 +974,13 @@ class MapWidget(QWidget):
                 disabledTerrain = new Set(disabledIds || []);
                 if (map) { updateAutoTerrain(); reportView(); }
             };
+            window.setLabelGroups = (hidden) => { if (satelliteLabels) satelliteLabels.setHiddenGroups(hidden); };
             window.setBaseLayer = (name) => {
                 const layer = baseLayers[name];
                 if (!layer || layer === currentBaseLayer) return;
                 if (currentBaseLayer) map.removeLayer(currentBaseLayer);
                 layer.addTo(map);
-                layer.bringToBack();
+                if (layer.bringToBack) layer.bringToBack();
                 currentBaseLayer = layer;
                 if (name === 'Roman Empire') map.addLayer(dareUtfGrid);
                 else if (map.hasLayer(dareUtfGrid)) map.removeLayer(dareUtfGrid);
@@ -976,7 +1026,29 @@ class MapWidget(QWidget):
                 }
             };
 
+            // The analysis needs fine heights. Where there are none, say so instead of showing nothing.
+            let noticeBox = null;
+            function showNotice(text) {
+                if (!noticeBox) noticeBox = L.DomUtil.create('div', 'map-notice', map.getContainer());
+                noticeBox.textContent = text || '';
+                noticeBox.style.display = text ? 'block' : 'none';
+            }
+            async function checkAnalysis() {
+                const layer = Object.values(analysisLayers).find(l => map.hasLayer(l));
+                if (!layer || map.getZoom() < layer.options.minZoom) return showNotice('');
+                const centre = map.project(map.getCenter(), layer._tileZoom).unscaleBy(layer.getTileSize()).floor();
+                centre.z = layer._tileZoom;
+                let text = '';
+                try {
+                    const r = await fetch(layer.getTileUrl(centre));
+                    if (!r.ok) text = (await r.text()) === 'keine Höhendaten'
+                        ? 'Analyse hier nicht möglich: Für diese Gegend gibt es keine frei verfügbaren feinen Höhendaten.'
+                        : 'Analyse: Die Höhendaten sind gerade nicht erreichbar.';
+                } catch (e) { text = 'Analyse: Die Höhendaten sind gerade nicht erreichbar.'; }
+                if (map.hasLayer(layer)) showNotice(text);
+            }
             window.setAnalysis = (key) => {
+                showNotice('');
                 for (const k in analysisLayers) {
                     if (k !== key && map.hasLayer(analysisLayers[k])) map.removeLayer(analysisLayers[k]);
                 }
@@ -984,6 +1056,7 @@ class MapWidget(QWidget):
             };
             window.setAnalysisOpacity = (v) => { map.getPane('analysisPane').style.opacity = v; };
 
+            window.setMonumentCountries = (codes) => { if (areas) areas.show(codes); };
             window.setMonumentLayer = (on) => {
                 if (on && !map.hasLayer(monumentLayer)) monumentLayer.addTo(map);
                 if (!on && map.hasLayer(monumentLayer)) map.removeLayer(monumentLayer);
@@ -1022,7 +1095,21 @@ class MapWidget(QWidget):
                 window.bridge.fetchText(id, MONUMENT_WMS + L.Util.getParamString(params));
             }
 
-            // Site catalogue: coloured dots by epoch, grouped into clusters while zoomed out.
+            // Site catalogue: badges with the symbol of the site type, coloured by epoch, grouped into
+            // clusters while zoomed out. One shared icon per type and colour.
+            const siteIcons = {};
+            function siteIcon(type, color) {
+                const key = type + color;
+                if (!siteIcons[key]) {
+                    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26">' +
+                        `<circle cx="13" cy="13" r="12" fill="${color}" stroke="#111316" stroke-width="1.6"/>` +
+                        '<g transform="translate(5.2 5.2) scale(.65)" fill="none" stroke="#111316" stroke-width="2.3" ' +
+                        `stroke-linecap="round" stroke-linejoin="round">${siteGlyphs[type] || siteGlyphs.archaeological_site}</g></svg>`;
+                    siteIcons[key] = L.icon({ iconUrl: 'data:image/svg+xml,' + encodeURIComponent(svg),
+                                              iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -11] });
+                }
+                return siteIcons[key];
+            }
             let sitesLayer = null;
             window.setSites = (items) => {
                 if (sitesLayer) map.removeLayer(sitesLayer);
@@ -1040,7 +1127,7 @@ class MapWidget(QWidget):
                     const html = `<b>${escapeHtml(s.n)}</b><br><span style="color:#9198a1">${escapeHtml(s.t)} · ${escapeHtml(s.e)}` +
                         (s.k ? ` · ${escapeHtml(s.k)}` : '') + `</span>` + (s.d ? `<div style="margin-top:4px">${escapeHtml(s.d)}</div>` : '') +
                         `<div style="margin-top:6px"><a href="${escapeHtml(s.u)}" target="_blank">${escapeHtml(s.s)}</a></div>`;
-                    return L.circleMarker([s.la, s.lo], { radius: 6, color: '#111316', weight: 1.5, fillColor: s.c, fillOpacity: 0.95 })
+                    return L.marker([s.la, s.lo], { icon: siteIcon(s.y, s.c), title: s.t })
                         .bindPopup(html, { maxWidth: 320 });
                 });
                 sitesLayer.addLayers(markers);
@@ -1081,7 +1168,7 @@ class MapWidget(QWidget):
                     if (!(region.layers || []).length) return `${region.name} · ${base}`;
                     if (disabledTerrain.has(region.id)) return `${region.name} · LiDAR aus · ${base}`;
                     const shown = region.layers.some(k => map.hasLayer(terrainLayers[k]));
-                    return `${region.name} · ` + (shown ? `LiDAR ${region.resolution} (${region.source})` : `${base}, LiDAR ab höherem Zoom`);
+                    return `${region.name} · ` + (shown ? `${region.lidar === false ? '' : 'LiDAR '}${region.resolution} (${region.source})` : `${base}, LiDAR ab höherem Zoom`);
                 }
                 for (const countryName in terrainData) {
                     const d = terrainData[countryName];
@@ -1105,6 +1192,14 @@ class MapWidget(QWidget):
                     here: describeHere()
                 }));
             }
+            // Brightness in percent, for the LiDAR tiles only; a layer may bring its own factor (option 'brightness').
+            function applyTerrainTone() {
+                for (const key in terrainLayers) {
+                    const layer = terrainLayers[key], box = map.hasLayer(layer) && layer.getContainer();
+                    if (box) box.style.setProperty('--tone', terrainTone.filter(currentTerrainBrightness, layer.options.brightness));
+                }
+            }
+            window.setTerrainBrightness = (value) => { currentTerrainBrightness = value; applyTerrainTone(); };
             window.setTerrainOpacity = (opacity) => { currentTerrainOpacity = opacity; updateAutoTerrain(); };
             window.setTerrainEnhancement = function(value) {
                 const pane = map.getPane('terrainPane');
@@ -1141,7 +1236,7 @@ class MapWidget(QWidget):
             };
             window.addSearchMarker = (lat, lon, popupText) => {
                 if (searchMarker) { map.removeLayer(searchMarker); }
-                searchMarker = L.circleMarker([lat, lon], { radius: 7, color: '#111316', weight: 2, fillColor: '#e6e1d6', fillOpacity: 1 })
+                searchMarker = L.marker([lat, lon], { icon: icons.mk_suche, zIndexOffset: 600 })
                     .addTo(map).bindPopup(popupText).openPopup();
             };
         """
@@ -1153,7 +1248,10 @@ class MapWidget(QWidget):
         if callback:
             self.web_view.page().runJavaScript(script, callback)
         else:
-            self.web_view.page().runJavaScript(script)
+            # Qt copies the value of the last expression to Python, even if nobody asked for it. Leaflet calls
+            # such as setView() return the whole map; with MapLibre in it that copy never ends and eats all
+            # memory. So end on a plain null.
+            self.web_view.page().runJavaScript(script + "\n;null;")
 
     def center_on_location(self, lat, lon, popup_text, zoom=13):
         self.run_js(f"window.setView({lat}, {lon}, {zoom});")

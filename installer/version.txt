@@ -1,0 +1,7 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=(1, 0, 0, 0), prodvers=(1, 0, 0, 0)),
+  kids=[StringFileInfo([StringTable('040704B0', [
+      StringStruct('ProductName', 'Treasure Hunter'), StringStruct('FileDescription', 'Treasure Hunter'),
+      StringStruct('FileVersion', '1.0.0'), StringStruct('ProductVersion', '1.0.0'),
+      StringStruct('OriginalFilename', 'TreasureHunter.exe')])]),
+    VarFileInfo([VarStruct('Translation', [1031, 1200])])])

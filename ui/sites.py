@@ -98,7 +98,7 @@ def for_map(entries):
             'n': e['name'], 'la': e['lat'], 'lo': e['lon'],
             'c': EPOCH_COLORS[EPOCHS[first][1]],
             'e': ', '.join(EPOCHS[ep][0] for ep in e['epoch']),
-            't': TYPES[e['type']],
+            't': TYPES[e['type']], 'y': e['type'],
             'k': ', '.join(CULTURES.get(c, c) for c in e.get('culture') or []),
             'd': (e.get('desc') or '')[:220], 's': e.get('source', ''), 'u': e.get('url', ''),
         })

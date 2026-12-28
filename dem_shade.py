@@ -13,16 +13,20 @@ import urllib.parse
 
 try:
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageChops
 except ImportError:  # the app still runs, these layers just stay empty
     np = None
     Image = None
+    ImageChops = None
+else:
+    import eov
 
 ORIGIN_SHIFT = 20037508.342789244
 DEM_TYPES = ('dem_wms', 'dem_wcs', 'dem_terrarium')
 PAD = 1  # extra pixels on each side so the slope at the tile edge is right
 TIFF_PIXEL_SCALE = 33550
 TIFF_TIEPOINT = 33922
+TIFF_TRANSFORM = 34264  # affine matrix, written by GeoServer instead of scale + tiepoint
 
 AZIMUTH = 315.0
 ALTITUDE = 45.0
@@ -59,6 +63,19 @@ def request_url(layer_info, gz, x, y, size):
                   ('CRS' if version == '1.3.0' else 'SRS', 'EPSG:3857'),
                   ('BBOX', f'{minx},{miny},{maxx},{maxy}'), ('WIDTH', n), ('HEIGHT', n),
                   ('FORMAT', opts.get('demFormat', 'image/tiff'))]
+    elif opts.get('grid') == 'eov':
+        # Hungary: ask in the national grid of the data (see eov.py), _eov_heights() turns it into the tile.
+        east, north = eov.pixel_grid((minx, miny, maxx, maxy), n)
+        pad = 3 * max(opts['demResolution'], res)
+        e0, e1, n0, n1 = east.min() - pad, east.max() + pad, north.min() - pad, north.max() + pad
+        params = [('SERVICE', 'WCS'), ('VERSION', '2.0.1'), ('REQUEST', 'GetCoverage'),
+                  ('COVERAGEID', opts['coverage']), ('FORMAT', 'image/tiff'),
+                  ('SUBSET', f'E({e0:.1f},{e1:.1f})'), ('SUBSET', f'N({n0:.1f},{n1:.1f})')]
+        cells = max(e1 - e0, n1 - n0) / opts['demResolution']
+        if cells > size:  # the server sends blocks of 512 cells: stay within one
+            # Without linear interpolation it drops single rows and columns: a chequered pattern on slopes.
+            params += [('SCALEFACTOR', f'{(size - 2) / cells:.4f}'),
+                       ('INTERPOLATION', 'http://www.opengis.net/def/interpolation/OGC/1/linear')]
     else:
         coverage = opts['coverage']
         # Coarser pyramid levels where the tile's pixels are bigger than theirs (much faster).
@@ -69,10 +86,17 @@ def request_url(layer_info, gz, x, y, size):
         ex, ny = opts.get('subsetAxes', ['x', 'y'])
         sx, sy = opts.get('scaleAxes', [ex, ny])
         crs = 'http://www.opengis.net/def/crs/EPSG/0/3857'
+        # 'margin': more pixels around the tile, for servers whose answer is turned against Web Mercator and
+        # leaves empty wedges at its edges. 'offset': the service places its data wrongly by (dx, dy) metres.
+        margin = int(opts.get('margin', 0))
+        dx, dy = opts.get('offset', (0, 0))
+        sx0, sx1 = minx - margin * res + dx, maxx + margin * res + dx
+        sy0, sy1 = miny - margin * res + dy, maxy + margin * res + dy
+        cells = n + 2 * margin * int(opts.get('oversample', 1))
         params = [('SERVICE', 'WCS'), ('VERSION', '2.0.1'), ('REQUEST', 'GetCoverage'),
                   ('COVERAGEID', coverage), ('FORMAT', 'image/tiff'),
-                  ('SUBSET', f'{ex}({minx},{maxx})'), ('SUBSET', f'{ny}({miny},{maxy})'),
-                  ('SUBSETTINGCRS', crs), ('OUTPUTCRS', crs), ('SCALESIZE', f'{sx}({n}),{sy}({n})')]
+                  ('SUBSET', f'{ex}({sx0},{sx1})'), ('SUBSET', f'{ny}({sy0},{sy1})'),
+                  ('SUBSETTINGCRS', crs), ('OUTPUTCRS', crs), ('SCALESIZE', f'{sx}({cells}),{sy}({cells})')]
     sep = '&' if '?' in url else '?'
     return url + sep + urllib.parse.urlencode(params), (minx, miny, maxx, maxy), res
 
@@ -84,16 +108,20 @@ def _heights(data, bbox, n, opts):
     if a.ndim != 2:
         raise ValueError('not a single-band elevation image')
     lo, hi = opts.get('validRange', (-500.0, 9000.0))
-    a = np.where((a >= lo) & (a <= hi), a, np.nan)
+    a = np.where((a >= lo) & (a <= hi) & (a != opts.get('noDataValue', np.nan)), a, np.nan)
     h, w = a.shape
-    minx, miny, maxx, maxy = bbox
+    dx, dy = opts.get('offset', (0, 0))
+    minx, miny, maxx, maxy = bbox[0] + dx, bbox[1] + dy, bbox[2] + dx, bbox[3] + dy
     tags = getattr(img, 'tag_v2', {})
-    scale, tie = tags.get(TIFF_PIXEL_SCALE), tags.get(TIFF_TIEPOINT)
+    scale, tie, matrix = tags.get(TIFF_PIXEL_SCALE), tags.get(TIFF_TIEPOINT), tags.get(TIFF_TRANSFORM)
     if scale and tie and len(tie) >= 6:
         # Some WCS answers cover a slightly larger area than asked: map our grid onto theirs.
         x0, y0, px, py = tie[3] - tie[0] * scale[0], tie[4] + tie[1] * scale[1], scale[0], scale[1]
-    else:
-        x0, y0, px, py = minx, maxy, (maxx - minx) / w, (maxy - miny) / h
+    elif matrix:
+        x0, y0, px, py = matrix[3], matrix[7], matrix[0], -matrix[5]
+    else:   # no position given: the answer covers what was asked, the margin included
+        pad = int(opts.get('margin', 0)) * (maxx - minx) / n * int(opts.get('oversample', 1))
+        x0, y0, px, py = minx - pad, maxy + pad, (maxx - minx + 2 * pad) / w, (maxy - miny + 2 * pad) / h
     if (w, h) == (n, n) and abs(x0 - minx) < px * 0.01 and abs(y0 - maxy) < py * 0.01 \
             and abs(px * n - (maxx - minx)) < px * 0.01:
         return a
@@ -112,6 +140,25 @@ def _heights(data, bbox, n, opts):
     return (tl * (1 - fc) + tr * fc) * (1 - fr) + (bl * (1 - fc) + br * fc) * fr
 
 
+def _eov_heights(data, bbox, n, opts):
+    """Float heights on the n x n Web-Mercator grid from an answer in the Hungarian grid EOV."""
+    img = Image.open(io.BytesIO(data))
+    a = np.asarray(img, dtype=np.float64)
+    matrix = img.tag_v2.get(TIFF_TRANSFORM)
+    if a.ndim != 2 or not matrix:
+        raise ValueError('not a georeferenced elevation image')
+    lo, hi = opts.get('validRange', (-500.0, 9000.0))
+    a = np.where((a >= lo) & (a <= hi), a, np.nan)
+    a = np.pad(a, 1, constant_values=np.nan)   # outside the answer (it ends at the edge of the data): no data
+    east, north = eov.pixel_grid(bbox, n)
+    cols = np.clip((east - matrix[3]) / matrix[0] + 0.5, 0, a.shape[1] - 1.001)
+    rows = np.clip((north - matrix[7]) / matrix[5] + 0.5, 0, a.shape[0] - 1.001)
+    c0, r0 = cols.astype(int), rows.astype(int)
+    fc, fr = cols - c0, rows - r0
+    return ((a[r0, c0] * (1 - fc) + a[r0, c0 + 1] * fc) * (1 - fr)
+            + (a[r0 + 1, c0] * (1 - fc) + a[r0 + 1, c0 + 1] * fc) * fr)
+
+
 def _terrarium_heights(data, size):
     rgb = np.asarray(Image.open(io.BytesIO(data)).convert('RGB'), dtype=np.float64)
     if rgb.shape[:2] != (size, size):
@@ -124,7 +171,10 @@ def shade(data, bbox, res, size, opts, terrarium=False):
     pad = 0 if terrarium else PAD
     n = size + 2 * pad
     k = 1 if terrarium else int(opts.get('oversample', 1))
-    z = _terrarium_heights(data, size) if terrarium else _heights(data, bbox, n * k, opts)
+    if terrarium:
+        z = _terrarium_heights(data, size)
+    else:
+        z = (_eov_heights if opts.get('grid') == 'eov' else _heights)(data, bbox, n * k, opts)
     if k > 1:
         # The server picks single pixels when it scales down (stair artefacts); average k x k instead.
         with np.errstate(invalid='ignore'):

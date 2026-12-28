@@ -58,6 +58,28 @@ terrain_layers = {
             'attribution': 'LiDAR 2019 DTM Relief 0,25 m &copy; Kanton Solothurn (AGI), OGD'
         }
     },
+    # Basel-Landschaft LiDAR 2018, DTM relief 0.25 m, served by Solothurn; also fills Dorneck/Thierstein (found 2026-12-28).
+    'bl_dtm025': {
+        'url': 'https://geo.so.ch/api/wms',
+        'options': {
+            'clipTo': ['CH-BL', 'CH-SO'], 'bounds': [[47.33, 7.32], [47.57, 7.97]],
+            'layers': 'ch.bl.agi.lidar_2018.dtm_relief', 'format': 'image/png', 'transparent': True, 'version': '1.3.0',
+            'tileSize': 512, 'retryBlank': False, 'maxZoom': 20, 'maxNativeZoom': 19,
+            'attribution': 'LiDAR 2018 DTM Relief 0,25 m &copy; Kanton Basel-Landschaft / AGI Solothurn, OGD'
+        }
+    },
+    # City of Bern LiDAR 2023, 0.25 m (found 2026-12-28); transparent outside the city.
+    # Neuchatel has an even better archaeology relief (sitn.ne.ch, mnt2022_archeo), but its terms ask for an
+    # agreement with SITN first: not built in.
+    'be_stadt025': {
+        'type': 'arcgis_map',
+        'url': 'https://map.bern.ch/arcgis/rest/services/Geoportal/DTM_2023/MapServer',
+        'options': {
+            'clipTo': ['CH-BE'], 'bounds': [[46.85, 7.22], [47.05, 7.56]], 'imageFormat': 'png', 'tileSize': 512,
+            'retryBlank': False, 'maxZoom': 20, 'maxNativeZoom': 19,
+            'attribution': 'DTM 2023 0,25 m &copy; Stadt Bern, OGD'
+        }
+    },
     # Basel-Stadt LiDAR 2024, DTM hillshade 0.25 m (GVA BS, OGD).
     'bs_dtm025': {
         'url': 'https://wms.geo.bs.ch/',
@@ -82,12 +104,14 @@ terrain_layers = {
 
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
-    _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
-                                  [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]]
+    _info['options'].setdefault('bounds', [
+        [round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
+        [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]])
 
 layer_logic = {
     "switzerland": {
-        "11": ['zh_dtm025', 'ge_sitg02', 'so_dtm025', 'bs_dtm025', 'ch_alti3d'],
+        "11": ['zh_dtm025', 'ge_sitg02', 'so_dtm025', 'bl_dtm025', 'bs_dtm025', 'be_stadt025',
+               'ch_alti3d'],
         "0": ['ch_alti3d'],
     }
 }
@@ -98,9 +122,9 @@ regions = [
     {'id': 'CH-AG', 'name': 'Aargau', **_ALTI},
     {'id': 'CH-AR', 'name': 'Appenzell Ausserrhoden', **_ALTI},
     {'id': 'CH-AI', 'name': 'Appenzell Innerrhoden', **_ALTI},
-    {'id': 'CH-BL', 'name': 'Basel-Landschaft', **_ALTI},
+    {'id': 'CH-BL', 'name': 'Basel-Landschaft', 'layers': ['bl_dtm025', 'ch_alti3d'], 'resolution': '25 cm', 'source': 'Kanton Basel-Landschaft (LiDAR 2018)'},
     {'id': 'CH-BS', 'name': 'Basel-Stadt', 'layers': ['bs_dtm025', 'ch_alti3d'], 'resolution': '25 cm', 'source': 'Kanton Basel-Stadt (LiDAR 2024)'},
-    {'id': 'CH-BE', 'name': 'Bern', **_ALTI},
+    {'id': 'CH-BE', 'name': 'Bern', 'layers': ['be_stadt025', 'ch_alti3d'], 'resolution': '50 cm', 'source': 'swissALTI3D; Stadt Bern 25 cm (LiDAR 2023)'},
     {'id': 'CH-FR', 'name': 'Freiburg', **_ALTI},
     {'id': 'CH-GE', 'name': 'Genf', 'layers': ['ge_sitg02', 'ch_alti3d'], 'resolution': '20 cm', 'source': 'SITG (LiDAR 2025)'},
     {'id': 'CH-GL', 'name': 'Glarus', **_ALTI},
@@ -112,7 +136,7 @@ regions = [
     {'id': 'CH-OW', 'name': 'Obwalden', **_ALTI},
     {'id': 'CH-SH', 'name': 'Schaffhausen', **_ALTI},
     {'id': 'CH-SZ', 'name': 'Schwyz', **_ALTI},
-    {'id': 'CH-SO', 'name': 'Solothurn', 'layers': ['so_dtm025', 'ch_alti3d'], 'resolution': '25 cm', 'source': 'Kanton Solothurn (LiDAR 2019); Norden swissALTI3D'},
+    {'id': 'CH-SO', 'name': 'Solothurn', 'layers': ['so_dtm025', 'bl_dtm025', 'ch_alti3d'], 'resolution': '25 cm', 'source': 'Kanton Solothurn (LiDAR 2019), Norden 2018'},
     {'id': 'CH-SG', 'name': 'St. Gallen', **_ALTI},
     {'id': 'CH-TI', 'name': 'Tessin', **_ALTI},
     {'id': 'CH-TG', 'name': 'Thurgau', **_ALTI},

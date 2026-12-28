@@ -7,6 +7,8 @@
 import json
 import os
 
+from ._common import esri_hillshade
+
 bounds = {
     "lithuania": [[53.85, 20.9], [56.5, 26.9]]
 }
@@ -33,6 +35,9 @@ terrain_layers = {
     },
 }
 
+# National LiDAR model (1 m), shown at about 1.4 m per pixel by Esri; found 2026-12-28, see _common.py.
+terrain_layers['lt_esri'] = esri_hillshade(REGIONS)
+
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
     _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
@@ -40,23 +45,23 @@ for _info in terrain_layers.values():
 
 layer_logic = {
     "lithuania": {
+        "11": ['lt_esri', 'lt_glo30'],
         "0": ['lt_glo30'],
     }
 }
 
 country = {'id': 'LT', 'name': 'Litauen'}
 base_relief = {'layers': ['lt_glo30'], 'name': 'Grundrelief', 'resolution': '30 m', 'source': 'Copernicus via Mapterhorn'}
-_NONE = {'layers': [], 'resolution': '30 m', 'source': 'nur Copernicus GLO-30',
-         'note': 'kein offenes LiDAR (DTM-LT 1 m nicht öffentlich abrufbar)'}
+_ESRI = {'layers': ['lt_esri'], 'resolution': '1.4 m', 'source': 'nationales LiDAR über Esri World Hillshade (nur online)'}
 regions = [
-    {'id': 'LT-AL', 'name': 'Alytus', **_NONE},
-    {'id': 'LT-KU', 'name': 'Kaunas', **_NONE},
-    {'id': 'LT-KL', 'name': 'Klaipėda (Memel)', **_NONE},
-    {'id': 'LT-MR', 'name': 'Marijampolė', **_NONE},
-    {'id': 'LT-PN', 'name': 'Panevėžys (Ponewiesch)', **_NONE},
-    {'id': 'LT-SA', 'name': 'Šiauliai (Schaulen)', **_NONE},
-    {'id': 'LT-TA', 'name': 'Tauragė (Tauroggen)', **_NONE},
-    {'id': 'LT-TE', 'name': 'Telšiai (Telschen)', **_NONE},
-    {'id': 'LT-UT', 'name': 'Utena', **_NONE},
-    {'id': 'LT-VL', 'name': 'Vilnius (Wilna)', **_NONE},
+    {'id': 'LT-AL', 'name': 'Alytus', **_ESRI},
+    {'id': 'LT-KU', 'name': 'Kaunas', **_ESRI},
+    {'id': 'LT-KL', 'name': 'Klaipėda (Memel)', **_ESRI},
+    {'id': 'LT-MR', 'name': 'Marijampolė', **_ESRI},
+    {'id': 'LT-PN', 'name': 'Panevėžys (Ponewiesch)', **_ESRI},
+    {'id': 'LT-SA', 'name': 'Šiauliai (Schaulen)', **_ESRI},
+    {'id': 'LT-TA', 'name': 'Tauragė (Tauroggen)', **_ESRI},
+    {'id': 'LT-TE', 'name': 'Telšiai (Telschen)', **_ESRI},
+    {'id': 'LT-UT', 'name': 'Utena', **_ESRI},
+    {'id': 'LT-VL', 'name': 'Vilnius (Wilna)', **_ESRI},
 ]

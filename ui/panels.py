@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
     QRadioButton, QSlider, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QVBoxLayout, QWidget
 )
 
-from . import theme
+from . import icons, theme
 from .widgets import Collapsible, ToggleSwitch, divider, hint, search_field, section, title_row
 
 ROLE_ID = Qt.ItemDataRole.UserRole
@@ -47,6 +47,36 @@ def _resolution_rank(text):
     return value / 100 if m.group(2) == 'cm' else value
 
 
+BRIGHTNESS_TIP = 'Nur für das LiDAR. 100 % = wie geliefert, höher hellt vor allem die dunklen Hänge auf. Doppelklick: 100 %.'
+
+
+class BrightnessRow(QWidget):
+    """Slider for the brightness of the LiDAR picture, 50 to 250 %."""
+    changed = pyqtSignal(int)
+
+    def __init__(self, value=100):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 2, 0, 2)
+        lay.addWidget(QLabel('Helligkeit'))
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(50, 250)
+        self.slider.setValue(value)
+        self.slider.setToolTip(BRIGHTNESS_TIP)
+        self.slider.mouseDoubleClickEvent = lambda _e: self.slider.setValue(100)
+        lay.addWidget(self.slider, 1)
+        self.label = QLabel(f'{self.slider.value()} %')
+        self.label.setObjectName('valueLabel')
+        self.label.setFixedWidth(40)
+        self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(self.label)
+        self.slider.valueChanged.connect(self._on_value)
+
+    def _on_value(self, value):
+        self.label.setText(f'{value} %')
+        self.changed.emit(value)
+
+
 class LidarSection(QWidget):
     """Opacity and a tree of countries > regions; every LiDAR layer and base relief is picked by hand."""
     opacity_changed = pyqtSignal(int)
@@ -54,8 +84,9 @@ class LidarSection(QWidget):
     zoom_requested = pyqtSignal(list)      # [[south, west], [north, east]]
     compare_toggled = pyqtSignal(bool)
     compare_side_changed = pyqtSignal(str)  # 'left' | 'right'
+    monuments_toggled = pyqtSignal(bool)
 
-    def __init__(self, catalog, enabled_ids=None, opacity=100, compare=False, compare_side='right'):
+    def __init__(self, catalog, enabled_ids=None, opacity=100, compare=False, compare_side='right', brightness=100, monuments=False):
         super().__init__()
         self.layout_ = QVBoxLayout(self)
         self.layout_.setContentsMargins(0, 0, 0, 0)
@@ -76,6 +107,8 @@ class LidarSection(QWidget):
         lay.addWidget(self.opacity_value)
         self.opacity.valueChanged.connect(self._on_opacity)
         self.add(row)
+        self.brightness = BrightnessRow(brightness)
+        self.add(self.brightness)
 
         crow = QWidget()
         clay = QHBoxLayout(crow)
@@ -97,6 +130,19 @@ class LidarSection(QWidget):
         self.compare_side.currentIndexChanged.connect(
             lambda i: self.compare_side_changed.emit('left' if i == 0 else 'right'))
         self.add(crow)
+
+        # One switch for the registered sites of the countries ticked below.
+        self.monuments = QPushButton()
+        self.monuments.setObjectName('toggle')
+        self.monuments.setCheckable(True)
+        self.monuments.setChecked(monuments)
+        self.monuments.setToolTip('Zeigt die amtlich eingetragenen Bodendenkmäler (rot) der Länder, die unten angehakt sind. '
+                                  'Klick auf eine Fläche zeigt, was dort ist.')
+        self.monuments.toggled.connect(self.monuments_toggled)
+        self.monuments_hint = hint('')
+        self.add(self.monuments)
+        self.add(self.monuments_hint)
+        self.set_monument_countries([])
 
         self.empty_hint = self.add(hint('Noch nichts gewählt: ein Land aufklappen und Regionen anhaken. '
                                         'Gold = 50 cm oder feiner. Das Grundrelief füllt den Rest des Landes.'))
@@ -193,7 +239,7 @@ class LidarSection(QWidget):
                 if region.get('layers'):
                     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     item.setCheckState(0, Qt.CheckState.Checked if region['id'] in enabled else Qt.CheckState.Unchecked)
-                    item.setToolTip(0, f"LiDAR {res} · {region.get('source', '')}")
+                    item.setToolTip(0, f"{'' if region.get('lidar') is False else 'LiDAR '}{res} · {region.get('source', '')}")
                     self._style_resolution(item, res)
                 else:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
@@ -242,6 +288,14 @@ class LidarSection(QWidget):
 
     def disabled_ids(self):
         return [i.data(0, ROLE_ID) for i in self._checkable_items() if i.checkState(0) == Qt.CheckState.Unchecked]
+
+    def set_monument_countries(self, names):
+        """names: ticked countries (German) that have registered sites to show."""
+        on = self.monuments.isChecked()
+        self.monuments.setText('Bodendenkmäler: ' + ('AN' if on else 'AUS'))
+        self.monuments_hint.setText(', '.join(names) if names else
+                                    'Bisher für Kroatien, Slowenien und Bayern. Dafür unten das Land anhaken.')
+        self.monuments_hint.setVisible(on)
 
     def enabled_ids(self):
         return [i.data(0, ROLE_ID) for i in self._checkable_items() if i.checkState(0) == Qt.CheckState.Checked]
@@ -350,8 +404,72 @@ BASE_MAPS = [
     ('OpenStreetMap', 'OpenStreetMap'),
     ('Topographisch', 'OpenTopoMap, Höhenlinien'),
     ('Satellit', 'Esri World Imagery'),
+    ('Satellit + Karte', 'Satellitenbild mit Orten, Bergen, Flüssen, Straßen und Wegen aus OpenStreetMap'),
     ('Roman Empire', 'Römisches Reich (DARE), Orte anklickbar'),
 ]
+
+SATELLITE_MAP = 'Satellit + Karte'
+# Switches for what is drawn over that satellite view (GROUPS in assets/js/satellite_labels.js).
+LABEL_GROUPS = [
+    ('countries', 'Ländernamen'),
+    ('places', 'Orte und Burgen'),
+    ('peaks', 'Berge mit Höhe'),
+    ('water', 'Flüsse und Seen'),
+    ('roads', 'Straßen und Wege'),
+    ('borders', 'Grenzen'),
+]
+
+
+class LabelSection(QWidget):
+    """One switch for everything and one per kind of label."""
+    hidden_changed = pyqtSignal(list)   # keys of the groups switched off
+
+    def __init__(self, hidden=()):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.hint = hint(f'Gilt für den Hintergrund „{SATELLITE_MAP}“.')
+        lay.addWidget(self.hint)
+        self.all = QCheckBox('Alles anzeigen')
+        lay.addWidget(self.all)
+        self.boxes = {}
+        for key, name in LABEL_GROUPS:
+            box = QCheckBox(name)
+            box.setStyleSheet('margin-left: 18px;')
+            box.setChecked(key not in hidden)
+            box.toggled.connect(self._changed)
+            self.boxes[key] = box
+            lay.addWidget(box)
+        self._sync()
+        # 'clicked' only fires for the user's own clicks, not when _sync() sets the box.
+        self.all.clicked.connect(self._set_all)
+
+    def hidden(self):
+        return [k for k, box in self.boxes.items() if not box.isChecked()]
+
+    def _sync(self):
+        off = len(self.hidden())
+        self.all.setTristate(0 < off < len(self.boxes))
+        self.all.setCheckState(Qt.CheckState.Checked if not off else Qt.CheckState.Unchecked
+                               if off == len(self.boxes) else Qt.CheckState.PartiallyChecked)
+
+    def _set_all(self):
+        on = bool(self.hidden())   # anything missing: show everything, otherwise hide everything
+        for box in self.boxes.values():
+            box.blockSignals(True)
+            box.setChecked(on)
+            box.blockSignals(False)
+        self._changed()
+
+    def _changed(self, *_):
+        self._sync()
+        self.hidden_changed.emit(self.hidden())
+
+    def set_active(self, on):
+        self.hint.setVisible(not on)
+        for box in (self.all, *self.boxes.values()):
+            box.setEnabled(on)
 
 
 class MapPanel(Panel):
@@ -362,7 +480,7 @@ class MapPanel(Panel):
     region_borders_toggled = pyqtSignal(str, bool)
     favorites_changed = pyqtSignal(list)
 
-    def __init__(self, country_names, lidar, base_map='OpenStreetMap', favorites=()):
+    def __init__(self, country_names, lidar, base_map='OpenStreetMap', favorites=(), hidden_labels=()):
         super().__init__('Karte')
         self.lidar = lidar
 
@@ -380,7 +498,9 @@ class MapPanel(Panel):
             rb.setChecked(name == base_map)
             self.group.addButton(rb)
             bl.addWidget(rb)
-        self.group.buttonToggled.connect(lambda b, on: on and self.base_map_changed.emit(b.property('base')))
+        self.labels = LabelSection(hidden_labels)
+        self.labels.set_active(base_map == SATELLITE_MAP)
+        self.group.buttonToggled.connect(lambda b, on: on and self._on_base(b.property('base')))
 
         borders = QWidget()
         gl = QVBoxLayout(borders)
@@ -423,10 +543,15 @@ class MapPanel(Panel):
 
         # Every start: LiDAR open, borders closed.
         for title, widget, expanded, grow in (('Hintergrund', base, True, False),
+                                              ('Beschriftung', self.labels, True, False),
                                               ('LiDAR', lidar, True, False),
                                               ('Grenzen', borders, False, True)):
             self.add(Collapsible(title, widget, expanded=expanded, grow=grow), 1 if grow else 0)
         self.layout_.addStretch(0)
+
+    def _on_base(self, name):
+        self.labels.set_active(name == SATELLITE_MAP)
+        self.base_map_changed.emit(name)
 
     def _items(self):
         return [self.list.topLevelItem(i) for i in range(self.list.topLevelItemCount())]
@@ -484,7 +609,7 @@ class SitesPanel(Panel):
         ml.addWidget(self.monuments)
         note = hint('Nur Bayern (Bayerisches Landesamt für Denkmalpflege). Dort sind Graben und Sondengehen '
                     'ohne Erlaubnis verboten. Klick auf eine Fläche zeigt Aktennummer und Beschreibung. '
-                    'Andere Länder folgen.')
+                    'Kroatien und Slowenien: Knopf „Bodendenkmäler“ unter Karte › LiDAR.')
         ml.addWidget(note)
 
         sites = QWidget()
@@ -550,6 +675,7 @@ class SitesPanel(Panel):
             top.setToolTip(0, 'Münzfunde und Hortfunde (Depotfunde) aller Zeiten; Horte von Nomisma nur auf Ortsebene genau')
             for ep, label, pairs, n in coin_rows:
                 child = QTreeWidgetItem([label, str(n)])
+                child.setIcon(0, icons.icon('site-coin_find', colors[epochs[ep][1]], size=16))
                 child.setData(0, ROLE_ID, pairs)
                 child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 child.setCheckState(0, Qt.CheckState.Unchecked)
@@ -568,6 +694,7 @@ class SitesPanel(Panel):
             top.setFlags(top.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             for typ, n in sorted(per_type.items(), key=lambda kv: -kv[1]):
                 child = QTreeWidgetItem([types[typ], str(n)])
+                child.setIcon(0, icons.icon(f'site-{typ}', colors[group], size=16))
                 child.setData(0, ROLE_ID, [(ep, typ)])
                 child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 child.setCheckState(0, Qt.CheckState.Unchecked)
@@ -883,7 +1010,7 @@ class LidarHere(QWidget):
     toggled = pyqtSignal(str, bool)       # region or base id, on
     opacity_changed = pyqtSignal(int)
 
-    def __init__(self, opacity=100):
+    def __init__(self, opacity=100, brightness=100):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -902,6 +1029,8 @@ class LidarHere(QWidget):
         rl.addWidget(self.value)
         self.opacity.valueChanged.connect(self._on_opacity)
         lay.addWidget(row)
+        self.brightness = BrightnessRow(brightness)
+        lay.addWidget(self.brightness)
         self.list = QTreeWidget()
         self.list.setColumnCount(2)
         self.list.setHeaderHidden(True)
@@ -954,7 +1083,7 @@ class AnalysisPanel(Panel):
     view_changed = pyqtSignal(str)       # '' = off
     opacity_changed = pyqtSignal(int)
 
-    def __init__(self, opacity=85, lidar_opacity=100, view=''):
+    def __init__(self, opacity=85, lidar_opacity=100, view='', lidar_brightness=100):
         super().__init__('Analyse', description='Spezial-Darstellungen, mit denen Archäologen Bodendenkmäler '
                                                 'im LiDAR erkennen. Lokal berechnet, ohne KI. Ab Zoom 13.')
         views = QWidget()
@@ -997,7 +1126,7 @@ class AnalysisPanel(Panel):
         self.add(Collapsible('Analyse-Ansicht', views, expanded=True))
 
         # The LiDAR of the current view, coupled to the list in the map tab (same ticks, same opacity).
-        self.lidar = LidarHere(lidar_opacity)
+        self.lidar = LidarHere(lidar_opacity, lidar_brightness)
         self.add(Collapsible('LiDAR im Kartenausschnitt', self.lidar, expanded=True))
         self.add(hint('Höhendaten der Analyse: Mapterhorn (amtliche Geländemodelle, in Deutschland 1 m). Die '
                       'Analyse liegt über dem LiDAR; mit beiden Deckkraft-Reglern lassen sie sich mischen. '

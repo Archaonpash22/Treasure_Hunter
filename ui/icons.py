@@ -29,6 +29,35 @@ _PATHS = {
     'compass': '<circle cx="12" cy="12" r="9"/><path d="m15.6 8.4-2.2 5-5 2.2 2.2-5z"/>',
 }
 
+# Glyphs of the site types (keys of ui/sites.py TYPES): on the map in a badge coloured by epoch, in the
+# site list tinted with the same colour.
+SITE_GLYPHS = {
+    'tumulus': '<path d="M2.5 18.5h19M4.5 18.5c1-6.5 4-10 7.5-10s6.5 3.5 7.5 10"/><path d="M10 18.5v-3.5h4v3.5"/>',
+    'megalith': '<path d="M3.5 9.5 5.5 5.5h13l2 4z"/><path d="M7 9.5V19M17 9.5V19M3.5 19h17"/>',
+    'cemetery': '<path d="M7 20V9.5a5 5 0 0 1 10 0V20M3.5 20h17M12 9v6M9.8 11.2h4.4"/>',
+    'viereckschanze': '<path d="M9.5 20H4V4h16v16h-5.5"/><path d="M9.5 16H8V8h8v8h-1.5"/>',
+    'oppidum': '<path d="M9 20.5 3.5 16 3 9l5-5.5h8L21 9l-.5 7-5.5 4.5"/><path d="M8.5 15.5v-4L12 8.5l3.5 3v4z"/>',
+    'hillfort': '<path d="M9 20a8.5 8.5 0 1 1 6 0"/><path d="M10.5 15.7a4 4 0 1 1 3 0"/>',
+    'castle_site': '<path d="M2.5 19.5c4 0 4-6.5 7-6.5h5c3 0 3 6.5 7 6.5z"/><path stroke-dasharray="2.4 2.6" d="M9 12.5V4.5h6v8"/>',
+    'castle': '<path d="M5 20V5h3.2v2.8h2.2V5h3.2v2.8h2.2V5H19v15z"/><path d="M10 20v-4a2 2 0 0 1 4 0v4"/>',
+    'roman_fort': '<rect x="3" y="5.5" width="18" height="13" rx="3.5"/><path d="M12 5.5v13M3 12h18"/>',
+    'villa_rustica': '<path d="M3 11 12 4.5 21 11M5 10v9.5h14V10"/><path d="M9.5 19.5v-6M14.5 19.5v-6M9.5 13.5h5"/>',
+    'road': '<path d="M5 20.5 9.5 3.5M19 20.5 14.5 3.5M12 4.5v2.5M12 10.5v3M12 17v3.5"/>',
+    'settlement': '<path d="M2.5 19.5v-7l4.7-4 4.8 4v7z"/><path d="M11 8.5 15.7 4.5l5.8 5v10H12"/>',
+    'sanctuary': '<path d="M3.5 9.5 12 4l8.5 5.5zM6.5 9.5V18M12 9.5V18M17.5 9.5V18M3.5 20h17"/>',
+    'deserted_village': '<path stroke-dasharray="3 3" d="M5 19.5V11l7-6.5 7 6.5v8.5z"/><path d="m9.5 12.5 5 5M14.5 12.5l-5 5"/>',
+    'mining': '<path d="M5 20 15.5 9.5M19 20 8.5 9.5"/><path d="m12.5 6.5 6 6M11.5 6.5l-6 6" stroke-width="3.6"/>',
+    'hoard': '<path d="M7.5 11h9M8.5 11c-5 3.5-4 9.5 0 9.5h7c4 0 5-6 0-9.5"/><circle cx="9.2" cy="6.5" r="1.7"/><circle cx="14.8" cy="6.5" r="1.7"/><circle cx="12" cy="3.7" r="1.2"/>',
+    'coin_find': '<circle cx="12" cy="12" r="8.5"/><path d="M14.8 8.8a4.2 4.2 0 1 0 0 6.4"/>',
+    'sconce': '<path d="M3 3l5.5 2.5h7L21 3l-2.5 5.5v7L21 21l-5.5-2.5h-7L3 21l2.5-5.5v-7z"/>',
+    'landwehr': '<path d="M3.5 20V8l2-3.5 2 3.5v12M10 20V8l2-3.5L14 8v12M16.5 20V8l2-3.5 2 3.5v12M2.5 14h19"/>',
+    'hollow_way': '<path d="M2 7.5h3.5C9 7.5 8.5 18 12 18s3-10.5 6.5-10.5H22"/><path d="M12 4v2.5M12 10v2.5"/>',
+    'battlefield': '<path d="M4.5 3.5 17 16M19.5 3.5 7 16M13.5 18.5l5-5M10.5 18.5l-5-5M16.5 16l4 4.5M7.5 16l-4 4.5"/>',
+    'bunker': '<path d="M2.5 18.5V14c0-4.5 4-8 9.5-8s9.5 3.5 9.5 8v4.5z"/><path d="M7.5 13.5h9" stroke-width="3"/>',
+    'archaeological_site': '<path d="M3.5 20.5 6.5 10l7.5 7.5z"/><path d="M10.2 13.8 13.5 10.5 13 8l3.5-3.5"/><path d="m16 5 4-1.5" stroke-width="3"/>',
+}
+_PATHS.update({f'site-{key}': glyph for key, glyph in SITE_GLYPHS.items()})
+
 
 def svg(name, color, stroke=1.7):
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '

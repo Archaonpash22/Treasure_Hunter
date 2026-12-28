@@ -36,6 +36,15 @@ terrain_layers = {
             'attribution': 'DMR 5G LiDAR 2009-2013 &copy; ČÚZK (geoportal.cuzk.gov.cz), CC BY 4.0'
         }
     },
+    # Prague 0.25 m pixels, clearly finer than DMR 5G (found 2026-12-28); transparent outside the city.
+    'cz_praha': {
+        'type': 'arcgis_image',
+        'url': 'https://gs-pub.praha.eu/imgs/rest/services/d3m/stinovany_relief/ImageServer',
+        'options': {
+            'clipTo': ['CZ-10'], 'imageFormat': 'png', 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20,
+            'maxNativeZoom': 19, 'attribution': 'Digitální model reliéfu &copy; IPR Praha, CC BY 4.0'
+        }
+    },
     # Base: DMR 4G (5 m) via Mapterhorn, always under DMR 5G.
     'cz_dmr4g': {
         'type': 'dem_terrarium',
@@ -55,11 +64,13 @@ terrain_layers = {
 
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
-    _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
-                                  [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]]
+    _info['options'].setdefault('bounds', [
+        [round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
+        [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]])
 
 layer_logic = {
     "czechia": {
+        "13": ['cz_praha', 'cz_dmr5g', 'cz_dmr4g'],
         "8": ['cz_dmr5g', 'cz_dmr4g'],
         "0": ['cz_dmr4g'],
     }
@@ -78,7 +89,7 @@ regions = [
     {'id': 'CZ-71', 'name': 'Olmütz', **_DMR},
     {'id': 'CZ-53', 'name': 'Pardubitz', **_DMR},
     {'id': 'CZ-32', 'name': 'Pilsen', **_DMR},
-    {'id': 'CZ-10', 'name': 'Prag', **_DMR},
+    {'id': 'CZ-10', 'name': 'Prag', 'layers': ['cz_praha', 'cz_dmr5g'], 'resolution': '25 cm', 'source': 'IPR Praha (Geländemodell der Stadt)'},
     {'id': 'CZ-51', 'name': 'Reichenberg', **_DMR},
     {'id': 'CZ-31', 'name': 'Südböhmen', **_DMR},
     {'id': 'CZ-64', 'name': 'Südmähren', **_DMR},

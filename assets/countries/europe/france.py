@@ -1,5 +1,5 @@
 # This module contains the terrain layer definitions and geographical bounds for France (mainland + Corsica).
-# Checked 2026-10-19: IGN LiDAR HD (0.5 m, flown 2021-26) covers 93.5 % of metropolitan France and is served
+# Checked 2026-10-19: IGN LiDAR HD (0.5 m, flown 2021-26) covers 94.9 % of metropolitan France and is served
 # as Float32 heights by the Géoplateforme WMS-R; the app shades it itself (dem_shade.py). Gaps (west
 # Finistère/Morbihan, Morvan, Limousin, Nord, east Île-de-France) show RGE ALTI 1 m via Mapterhorn.
 import json
@@ -77,17 +77,17 @@ def _hd(share):
 
 
 regions = [
-    {'id': 'FR-ARA', 'name': 'Auvergne-Rhône-Alpes', **_hd(98)},
+    {'id': 'FR-ARA', 'name': 'Auvergne-Rhône-Alpes', **_hd(100)},
     {'id': 'FR-BFC', 'name': 'Bourgogne-Franche-Comté', **_hd(94)},
-    {'id': 'FR-BRE', 'name': 'Bretagne', **_hd(64)},
+    {'id': 'FR-BRE', 'name': 'Bretagne', **_hd(66)},
     {'id': 'FR-CVL', 'name': 'Centre-Val de Loire', **_hd(95)},
     {'id': 'FR-GES', 'name': 'Grand Est', **_hd(100)},
-    {'id': 'FR-HDF', 'name': 'Hauts-de-France', **_hd(74)},
-    {'id': 'FR-IDF', 'name': 'Île-de-France', **_hd(66)},
-    {'id': 'FR-COR', 'name': 'Korsika', **_hd(100)},
-    {'id': 'FR-NOR', 'name': 'Normandie', **_hd(97)},
-    {'id': 'FR-NAQ', 'name': 'Nouvelle-Aquitaine', **_hd(92)},
+    {'id': 'FR-HDF', 'name': 'Hauts-de-France', **_hd(87)},
+    {'id': 'FR-IDF', 'name': 'Île-de-France', **_hd(83)},
+    {'id': 'FR-COR', 'name': 'Korsika', **_hd(99)},
+    {'id': 'FR-NOR', 'name': 'Normandie', **_hd(100)},
+    {'id': 'FR-NAQ', 'name': 'Nouvelle-Aquitaine', **_hd(94)},
     {'id': 'FR-OCC', 'name': 'Occitanie', **_hd(100)},
     {'id': 'FR-PDL', 'name': 'Pays de la Loire', **_hd(100)},
-    {'id': 'FR-PAC', 'name': "Provence-Alpes-Côte d'Azur", **_hd(100)},
+    {'id': 'FR-PAC', 'name': "Provence-Alpes-Côte d'Azur", **_hd(99)},
 ]

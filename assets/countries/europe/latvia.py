@@ -10,6 +10,8 @@
 import json
 import os
 
+from ._common import esri_hillshade
+
 bounds = {
     "latvia": [[55.6, 20.9], [58.1, 28.3]]
 }
@@ -38,6 +40,9 @@ terrain_layers = {
     },
 }
 
+# National LiDAR model (1 m), shown at about 1.4 m per pixel by Esri; found 2026-12-28, see _common.py.
+terrain_layers['lv_esri'] = esri_hillshade(REGIONS)
+
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
     _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
@@ -45,18 +50,18 @@ for _info in terrain_layers.values():
 
 layer_logic = {
     "latvia": {
+        "11": ['lv_esri', 'lv_base'],
         "0": ['lv_base'],
     }
 }
 
 country = {'id': 'LV', 'name': 'Lettland'}
 base_relief = {'layers': ['lv_base'], 'name': 'Grundrelief', 'resolution': '20 m', 'source': 'LĢIA / Copernicus via Mapterhorn'}
-_NONE = {'layers': [], 'resolution': '20 m', 'source': 'nur LĢIA DRM 20 m bzw. Copernicus GLO-30',
-         'note': 'kein offenes LiDAR (LĢIA-Höhendienste nur mit Lizenzvertrag, LVM-GEO-WMS offline)'}
+_ESRI = {'layers': ['lv_esri'], 'resolution': '1.4 m', 'source': 'nationales LiDAR über Esri World Hillshade (nur online)'}
 regions = [
-    {'id': 'LV-KUR', 'name': 'Kurzeme (Kurland)', **_NONE},
-    {'id': 'LV-LAT', 'name': 'Latgale (Lettgallen)', **_NONE},
-    {'id': 'LV-RIG', 'name': 'Riga', **_NONE},
-    {'id': 'LV-VID', 'name': 'Vidzeme (Livland)', **_NONE},
-    {'id': 'LV-ZEM', 'name': 'Zemgale (Semgallen)', **_NONE},
+    {'id': 'LV-KUR', 'name': 'Kurzeme (Kurland)', **_ESRI},
+    {'id': 'LV-LAT', 'name': 'Latgale (Lettgallen)', **_ESRI},
+    {'id': 'LV-RIG', 'name': 'Riga', **_ESRI},
+    {'id': 'LV-VID', 'name': 'Vidzeme (Livland)', **_ESRI},
+    {'id': 'LV-ZEM', 'name': 'Zemgale (Semgallen)', **_ESRI},
 ]

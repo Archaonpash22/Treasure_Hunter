@@ -38,13 +38,28 @@ terrain_layers = {
     },
 }
 
+# Two archaeological LiDAR surveys, public tiles of a Masaryk University (Brno) account; found 2026-12-28. No
+# licence is stated, so they are left out of bulk downloads.
+_SITES = 'https://tiles.arcgis.com/tiles/ui1VEKalYDDIAi4N/arcgis/rest/services/'
+for _key, _name, _native, _area in (('bg_preslav', 'PRESLAV_MULTI_MZM_Clip', 19, [[43.132, 26.79], [43.16, 26.837]]),
+                                    ('bg_pliska', 'Pliska_HS_beta_v2', 18, [[43.354, 27.096], [43.421, 27.158]])):
+    terrain_layers[_key] = {
+        'url': _SITES + _name + '/MapServer/tile/{z}/{y}/{x}',
+        'options': {
+            'clipTo': ['BG-27'], 'bounds': _area, 'grayscale': True, 'noBulk': True, 'retryBlank': False, 'minZoom': 13,
+            'maxZoom': 20, 'maxNativeZoom': _native, 'attribution': 'LiDAR &copy; Masaryk University Brno'
+        }
+    }
+
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
-    _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
-                                  [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]]
+    _info['options'].setdefault('bounds', [
+        [round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
+        [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]])
 
 layer_logic = {
     "bulgaria": {
+        "13": ['bg_preslav', 'bg_pliska', 'bg_glo30'],
         "0": ['bg_glo30'],
     }
 }
@@ -69,7 +84,8 @@ regions = [
     {'id': 'BG-16', 'name': 'Plowdiw', **_NONE},
     {'id': 'BG-17', 'name': 'Rasgrad', **_NONE},
     {'id': 'BG-18', 'name': 'Russe', **_NONE},
-    {'id': 'BG-27', 'name': 'Schumen', **_NONE},
+    {'id': 'BG-27', 'name': 'Schumen (Pliska, Preslaw)', 'layers': ['bg_preslav', 'bg_pliska'], 'resolution': '30 m', 'lidar': False,
+     'source': 'LiDAR ~0,5 m nur an den Ausgrabungen Pliska und Weliki Preslaw, sonst 30 m'},
     {'id': 'BG-19', 'name': 'Silistra', **_NONE},
     {'id': 'BG-20', 'name': 'Sliwen', **_NONE},
     {'id': 'BG-21', 'name': 'Smoljan', **_NONE},

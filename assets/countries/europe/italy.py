@@ -60,6 +60,20 @@ def _mapterhorn(code, max_native, attribution):
     }
 
 
+def _adbpo(coverage, codes, attribution):
+    """Po river basin authority, 1 m LiDAR heights (WCS). The answer is turned against Web Mercator: ask for more."""
+    return {
+        'type': 'dem_wcs',
+        'url': 'https://webgis.adbpo.it/geoserver/ows',
+        'options': {
+            'clipTo': codes, 'coverage': f'geonode__{coverage}_adbpo', 'subsetAxes': ['X', 'Y'], 'scaleAxes': ['i', 'j'],
+            'margin': 40, 'demResolution': 1.0, 'validRange': [-60, 4000], 'transparentNoData': True, 'zFactor': 1.5,
+            'tileSize': 512, 'retryBlank': False, 'maxZoom': 20, 'maxNativeZoom': 17,
+            'attribution': attribution + ' &copy; Autorità di bacino distrettuale del fiume Po, CC BY 4.0 (Schummerung berechnet)'
+        }
+    }
+
+
 # maxNativeZoom matches the data: 0.5 m -> 18, 1 m -> 17, 2 m -> 16, 5 m -> 15, 10 m -> 14.
 terrain_layers = {
     # Country-wide base: TINITALY 10 m DEM hillshade (INGV, CC BY 4.0), covers every island.
@@ -154,25 +168,17 @@ terrain_layers = {
         }
     },
     # --- Sardegna: 1 m DTM mosaic (coasts, towns, river corridors, Gallura/Campidano/Sulcis); STYLES must be 'raster'
-    'sar_dtm1m': {
+    'sar_dtm1m_b': {
         'url': 'https://webgis.regione.sardegna.it/geoserverraster/ows',
         'options': {
-            'clipTo': ['IT-88'], 'layers': 'raster:DTM_1M_MOSAICO_OMBRE', 'styles': 'raster', 'format': 'image/png',
+            'clipTo': ['IT-88'], 'layers': 'raster:Mosaico_DTM_1m_ombre', 'styles': 'raster', 'format': 'image/png',
             'transparent': True, 'version': '1.3.0', 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20,
             'maxNativeZoom': 17,
             'attribution': 'DTM 1 m &copy; Regione Autonoma della Sardegna (CC BY 4.0)'
         }
     },
     # --- Campania: 5 m DTM (CTR 2020, photogrammetric), hillshade rendered by the ImageServer
-    'cam_dtm5m': {
-        'type': 'arcgis_image',
-        'url': 'https://geomaps.regione.campania.it/server/rest/services/DG5009/CTR2020_DTM5K_tif/ImageServer',
-        'options': {
-            'clipTo': ['IT-72'], 'renderingRule': {'rasterFunction': 'Hillshade'}, 'imageFormat': 'png',
-            'tileSize': 512, 'retryBlank': False, 'maxZoom': 20, 'maxNativeZoom': 15,
-            'attribution': 'DTM 5 m (CTR 2020) &copy; Regione Campania (CC BY 4.0)'
-        }
-    },
+    # Campania's 5 m ImageServer asks for a token since 12/2026: only the 10 m base there.
     # --- Basilicata: 5 m DTM (CTR 1:5000), tinted hillshade
     'bas_dtm5m': {
         'url': 'https://rsdi.regione.basilicata.it/rbgeoserver2016/ows',
@@ -182,6 +188,26 @@ terrain_layers = {
             'transparent': True, 'version': '1.3.0', 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20,
             'maxNativeZoom': 15,
             'attribution': 'DTM 5 m &copy; Regione Basilicata – RSDI'
+        }
+    },
+    # --- Found 2026-12-28: river LiDAR of the Po basin, a 2 m block in Cadore, Umbria's own 5 m relief
+    'po_polesine': _adbpo('DTM_Polesine_2022', ['IT-34'], 'LiDAR DTM 1 m Polesine 2022'),
+    'po_fiume': _adbpo('DTM_Po_2021', ['IT-21', 'IT-25', 'IT-34'], 'LiDAR DTM 1 m Po 2021'),
+    'po_sesia': _adbpo('DTM_Sesia_2022', ['IT-21'], 'LiDAR DTM 1 m Sesia 2022'),
+    'ven_cadore': {
+        'url': 'https://idt2-geoserver.regione.veneto.it/geoserver/ows',
+        'options': {
+            'clipTo': ['IT-34'], 'bounds': [[46.46, 11.99], [46.68, 12.26]], 'layers': 'rv:DTM_2m_clip_hillshade',
+            'format': 'image/png', 'transparent': True, 'version': '1.1.1', 'tileSize': 512, 'retryBlank': False,
+            'maxZoom': 20, 'maxNativeZoom': 16, 'attribution': 'DTM 2 m &copy; Regione del Veneto'
+        }
+    },
+    'umb_dtm5m': {
+        'type': 'arcgis_image',
+        'url': 'https://maps.regione.umbria.it/server/rest/services/raster/Hill5mUmbria/ImageServer',
+        'options': {
+            'clipTo': ['IT-55'], 'imageFormat': 'png', 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20,
+            'maxNativeZoom': 15, 'attribution': 'DTM 5 m &copy; Regione Umbria (CC BY 4.0)'
         }
     },
     # --- Mapterhorn where it holds better data than TINITALY
@@ -194,14 +220,16 @@ terrain_layers = {
 # Layer bounding boxes from the region outlines (the page skips layers out of view).
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
-    _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
-                                  [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]]
+    _info['options'].setdefault('bounds', [
+        [round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
+        [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]])
 
 # (layer key, first zoom), finest first; all are cut to their region, so they stack for the whole country.
 _REGION_LAYERS = [
     ('bz_dtm05', 9), ('er_lidar_2025', 9), ('er_lidar_2022', 9), ('er_lidar_05m', 9), ('er_lidar_bo', 9),
-    ('fvg_lidar', 9), ('tn_lidar', 9), ('sar_dtm1m', 10), ('tos_lidar_1m', 13), ('tos_dsm_1m', 15),
-    ('bz_dtm25', 9), ('sic_dtm2m', 9), ('vda_dtm2m', 9), ('cam_dtm5m', 10), ('bas_dtm5m', 10),
+    ('fvg_lidar', 9), ('tn_lidar', 9), ('sar_dtm1m_b', 10), ('tos_lidar_1m', 13), ('tos_dsm_1m', 15),
+    ('po_polesine', 13), ('po_sesia', 13), ('po_fiume', 13), ('ven_cadore', 10), ('umb_dtm5m', 10),
+    ('bz_dtm25', 9), ('sic_dtm2m', 9), ('vda_dtm2m', 9), ('bas_dtm5m', 10),
     ('er_dtm5m', 10), ('pie_dtm5m', 10), ('lom_dtm5m', 10),
 ]
 
@@ -218,7 +246,7 @@ layer_logic = {"italy": _italy_logic()}
 # What the terrain panel lists (see germany.py).
 country = {'id': 'IT', 'name': 'Italien'}
 base_relief = {'layers': ['it_dtm'], 'name': 'Grundrelief', 'resolution': '10 m', 'source': 'INGV TINITALY'}
-_NO_LIDAR = 'kein offener LiDAR-Dienst (geprüft 2026-10-19)'
+_NO_LIDAR = 'kein offener LiDAR-Dienst (geprüft 2026-12-28)'
 regions = [
     {'id': 'IT-65', 'name': 'Abruzzen', 'layers': [], 'note': _NO_LIDAR},
     {'id': 'IT-23', 'name': 'Aostatal', 'layers': ['vda_dtm2m'], 'resolution': '2 m', 'source': 'Region via Mapterhorn'},
@@ -231,18 +259,21 @@ regions = [
      'layers': ['er_lidar_2025', 'er_lidar_2022', 'er_lidar_05m', 'er_lidar_bo', 'er_dtm5m'], 'resolution': '50 cm',
      'source': 'Regione ER (0,5 m auf ~70 %, sonst 5 m)'},
     {'id': 'IT-78', 'name': 'Kalabrien', 'layers': [], 'note': 'Geoportal nicht erreichbar (2026-10-19)'},
-    {'id': 'IT-72', 'name': 'Kampanien', 'layers': ['cam_dtm5m'], 'resolution': '5 m', 'source': 'Regione Campania'},
+    {'id': 'IT-72', 'name': 'Kampanien', 'layers': [], 'note': 'Landesdienst (5 m) seit 12/2026 nur mit Anmeldung'},
     {'id': 'IT-62', 'name': 'Latium', 'layers': [], 'note': _NO_LIDAR},
     {'id': 'IT-42', 'name': 'Ligurien', 'layers': [], 'note': _NO_LIDAR},
-    {'id': 'IT-25', 'name': 'Lombardei', 'layers': ['lom_dtm5m'], 'resolution': '5 m', 'source': 'Region via Mapterhorn'},
+    {'id': 'IT-25', 'name': 'Lombardei', 'layers': ['po_fiume', 'lom_dtm5m'], 'resolution': '5 m',
+     'source': 'Region via Mapterhorn; 1 m LiDAR nur entlang des Po (~2 %)'},
     {'id': 'IT-57', 'name': 'Marken', 'layers': [], 'note': _NO_LIDAR},
     {'id': 'IT-67', 'name': 'Molise', 'layers': [], 'note': _NO_LIDAR},
-    {'id': 'IT-21', 'name': 'Piemont', 'layers': ['pie_dtm5m'], 'resolution': '5 m', 'source': 'Region via Mapterhorn'},
-    {'id': 'IT-88', 'name': 'Sardinien', 'layers': ['sar_dtm1m'], 'resolution': '1 m', 'source': 'Regione Sardegna (~50 %)'},
+    {'id': 'IT-21', 'name': 'Piemont', 'layers': ['po_sesia', 'po_fiume', 'pie_dtm5m'], 'resolution': '5 m',
+     'source': 'Region via Mapterhorn; 1 m LiDAR nur an Po und Sesia'},
+    {'id': 'IT-88', 'name': 'Sardinien', 'layers': ['sar_dtm1m_b'], 'resolution': '1 m', 'source': 'Regione Sardegna (~50 %)'},
     {'id': 'IT-82', 'name': 'Sizilien', 'layers': ['sic_dtm2m'], 'resolution': '2 m', 'source': 'S.I.T.R. via Mapterhorn'},
     {'id': 'IT-52', 'name': 'Toskana', 'layers': ['tos_lidar_1m', 'tos_dsm_1m'], 'resolution': '1 m',
-     'source': 'Regione Toscana (LiDAR, Lücken mit DSM)'},
+     'source': 'Regione Toscana (LiDAR; Elba und andere Lücken: Oberflächenmodell 2021)'},
     {'id': 'IT-TN', 'name': 'Trentino (Trient)', 'layers': ['tn_lidar'], 'resolution': '1 m', 'source': 'SIAT Trento'},
-    {'id': 'IT-55', 'name': 'Umbrien', 'layers': [], 'note': _NO_LIDAR},
-    {'id': 'IT-34', 'name': 'Venetien', 'layers': [], 'note': _NO_LIDAR},
+    {'id': 'IT-55', 'name': 'Umbrien', 'layers': ['umb_dtm5m'], 'resolution': '5 m', 'lidar': False, 'source': 'Regione Umbria'},
+    {'id': 'IT-34', 'name': 'Venetien', 'layers': ['po_polesine', 'po_fiume', 'ven_cadore'], 'resolution': '10 m',
+     'source': 'LiDAR 1 m im Polesine (~7 %), 2 m im Cadore, sonst 10 m'},
 ]

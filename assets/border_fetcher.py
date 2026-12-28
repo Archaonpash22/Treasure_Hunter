@@ -4,8 +4,10 @@ import os
 import hashlib
 import time
 
+import app_paths
+
 # Border files hardly ever change; keep a local copy so toggling a layer is instant.
-CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "border_cache")
+CACHE_DIR = os.path.join(app_paths.DATA_DIR, "border_cache")
 CACHE_MAX_AGE = 30 * 24 * 3600
 
 # URL for high-resolution country borders - RESTORED TO WORKING VERSION

@@ -7,6 +7,8 @@
 import json
 import os
 
+from ._common import esri_hillshade
+
 bounds = {
     "denmark": [[54.5, 7.9], [57.8, 15.3]]
 }
@@ -44,13 +46,18 @@ terrain_layers = {
     },
 }
 
+# Only for the gap around Tønder (found 2026-12-28, see _common.py).
+terrain_layers['dk_toender'] = esri_hillshade(['DK-83'], bounds=[[54.89, 8.6], [55.0, 9.2]])
+
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
-    _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
-                                  [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]]
+    _info['options'].setdefault('bounds', [
+        [round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
+        [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]])
 
 layer_logic = {
     "denmark": {
+        "14": ['dk_dhm04', 'dk_toender', 'dk_base'],
         "8": ['dk_dhm04', 'dk_base'],
         "0": ['dk_base'],
     }
@@ -64,5 +71,6 @@ regions = [
     {'id': 'DK-82', 'name': 'Mitteljütland', **_DHM},
     {'id': 'DK-81', 'name': 'Nordjütland', **_DHM},
     {'id': 'DK-85', 'name': 'Seeland', **_DHM},
-    {'id': 'DK-83', 'name': 'Süddänemark', **_DHM, 'source': 'DHM/Terræn via Mapterhorn; um Tønder nur ~10 m'},
+    {'id': 'DK-83', 'name': 'Süddänemark', **_DHM, 'layers': ['dk_dhm04', 'dk_toender'],
+     'source': 'DHM/Terræn via Mapterhorn; um Tønder ~1,4 m (Esri)'},
 ]

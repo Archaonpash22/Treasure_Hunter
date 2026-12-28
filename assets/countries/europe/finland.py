@@ -37,6 +37,16 @@ terrain_layers = {
             'attribution': 'Korkeusmalli 2 m &copy; Maanmittauslaitos, CC BY 4.0 via &copy; Mapterhorn (Schummerung berechnet)'
         }
     },
+    # City of Helsinki 0.5 m, 2017 (found 2026-12-28); transparent outside the city.
+    'fi_helsinki': {
+        'url': 'https://kartta.hel.fi/ws/geoserver/avoindata/wms',
+        'options': {
+            'clipTo': ['FI-18'], 'bounds': [[60.0, 24.76], [60.33, 25.3]],
+            'layers': 'avoindata:Vinovalovarjoste_2017_HS_315_05m', 'format': 'image/png', 'transparent': True,
+            'version': '1.3.0', 'tileSize': 512, 'retryBlank': False, 'maxZoom': 20, 'maxNativeZoom': 18,
+            'attribution': 'Vinovalovarjoste 2017 0,5 m &copy; Stadt Helsinki, CC BY 4.0'
+        }
+    },
     # Base: the same model via Mapterhorn up to grid 14 (= zoom 15), always underneath.
     'fi_base': {
         'type': 'dem_terrarium',
@@ -51,11 +61,13 @@ terrain_layers = {
 
 for _info in terrain_layers.values():
     _pts = [pt for code in _info['options']['clipTo'] for ring in outlines[code] for pt in ring]
-    _info['options']['bounds'] = [[round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
-                                  [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]]
+    _info['options'].setdefault('bounds', [
+        [round(min(p[0] for p in _pts) - 0.01, 4), round(min(p[1] for p in _pts) - 0.01, 4)],
+        [round(max(p[0] for p in _pts) + 0.01, 4), round(max(p[1] for p in _pts) + 0.01, 4)]])
 
 layer_logic = {
     "finland": {
+        "13": ['fi_helsinki', 'fi_lidar', 'fi_base'],
         "8": ['fi_lidar', 'fi_base'],
         "0": ['fi_base'],
     }
@@ -82,6 +94,7 @@ regions = [
     {'id': 'FI-02', 'name': 'Südkarelien (Etelä-Karjala)', **_KM},
     {'id': 'FI-03', 'name': 'Südösterbotten (Etelä-Pohjanmaa)', **_KM},
     {'id': 'FI-04', 'name': 'Südsavo (Etelä-Savo)', **_KM},
-    {'id': 'FI-18', 'name': 'Uusimaa (Nyland)', **_KM},
+    {'id': 'FI-18', 'name': 'Uusimaa (Nyland)', 'layers': ['fi_helsinki', 'fi_lidar'], 'resolution': '2 m',
+     'source': 'MML Korkeusmalli 2 m; Stadt Helsinki 0,5 m (2017)'},
     {'id': 'FI-19', 'name': 'Varsinais-Suomi (Eigentliches Finnland)', **_KM},
 ]

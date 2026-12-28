@@ -9,14 +9,17 @@ import webbrowser
 import datetime
 import requests
 
-# This must be set before the QApplication is instantiated.
-os.environ["QTWEBENGINE_REMOTE_DEBUGGING"] = "8888"
+import app_paths
+
+# This must be set before the QApplication is instantiated. The installed app has no open DevTools port.
+if not app_paths.FROZEN:
+    os.environ["QTWEBENGINE_REMOTE_DEBUGGING"] = "8888"
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QLabel, QMessageBox, QStatusBar, QTextEdit, QComboBox,
     QDialog, QDialogButtonBox, QFormLayout, QMenu, QSpinBox, QProgressDialog, QFileDialog,
-    QStackedWidget, QToolButton, QSplitter, QButtonGroup, QScrollArea, QCheckBox
+    QStackedWidget, QToolButton, QSplitter, QButtonGroup, QScrollArea, QCheckBox, QPushButton
 )
 from PyQt6.QtGui import QCursor, QFont, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtCore import Qt, pyqtSignal, QThread, QSettings, QSize, QTimer
@@ -53,8 +56,37 @@ from assets.countries.europe import finland as finland_assets
 from assets.countries.europe import estonia as estonia_assets
 from assets.countries.europe import latvia as latvia_assets
 from assets.countries.europe import lithuania as lithuania_assets
+from assets.countries.europe import england as england_assets
+from assets.countries.europe import scotland as scotland_assets
+from assets.countries.europe import wales as wales_assets
+from assets.countries.europe import northern_ireland as northern_ireland_assets
+from assets.countries.europe import jersey as jersey_assets
+from assets.countries.europe import guernsey as guernsey_assets
+from assets.countries.europe import isle_of_man as isle_of_man_assets
+from assets.countries.europe import gibraltar as gibraltar_assets
+from assets.countries.europe import norway as norway_assets
+from assets.countries.europe import svalbard as svalbard_assets
+from assets.countries.europe import iceland as iceland_assets
+from assets.countries.europe import faroe as faroe_assets
+from assets.countries.europe import albania as albania_assets
+from assets.countries.europe import kosovo as kosovo_assets
+from assets.countries.europe import north_macedonia as north_macedonia_assets
+from assets.countries.europe import montenegro as montenegro_assets
+from assets.countries.europe import serbia as serbia_assets
+from assets.countries.europe import bosnia as bosnia_assets
+from assets.countries.europe import moldova as moldova_assets
+from assets.countries.europe import ukraine as ukraine_assets
+from assets.countries.europe import belarus as belarus_assets
+from assets.countries.europe import turkey as turkey_assets
+from assets.countries.europe import andorra as andorra_assets
+from assets.countries.europe import monaco as monaco_assets
+from assets.countries.europe import san_marino as san_marino_assets
+from assets.countries.europe import vatican as vatican_assets
 import process_guard
+import updater
+from version import VERSION
 import dem_analysis
+import monuments
 from tile_cache import TileCacheServer, TileDownloadThread, plan_download
 from ui import icons, theme
 from ui.panels import COUNTRY_NAMES_DE, AnalysisPanel, FindsPanel, LidarSection, MapPanel, NavigatorPanel, OfflinePanel, SitesPanel
@@ -92,6 +124,32 @@ COUNTRY_MODULES = {
     'estonia': estonia_assets,
     'latvia': latvia_assets,
     'lithuania': lithuania_assets,
+    'england': england_assets,
+    'scotland': scotland_assets,
+    'wales': wales_assets,
+    'northern_ireland': northern_ireland_assets,
+    'jersey': jersey_assets,
+    'guernsey': guernsey_assets,
+    'isle_of_man': isle_of_man_assets,
+    'gibraltar': gibraltar_assets,
+    'norway': norway_assets,
+    'svalbard': svalbard_assets,
+    'iceland': iceland_assets,
+    'faroe': faroe_assets,
+    'albania': albania_assets,
+    'kosovo': kosovo_assets,
+    'north_macedonia': north_macedonia_assets,
+    'montenegro': montenegro_assets,
+    'serbia': serbia_assets,
+    'bosnia': bosnia_assets,
+    'moldova': moldova_assets,
+    'ukraine': ukraine_assets,
+    'belarus': belarus_assets,
+    'turkey': turkey_assets,
+    'andorra': andorra_assets,
+    'monaco': monaco_assets,
+    'san_marino': san_marino_assets,
+    'vatican': vatican_assets,
 }
 
 
@@ -279,12 +337,12 @@ class TreasureHunterApp(QMainWindow):
         self.geocode_thread = None
         self.locator = None
         self.markers = {}
-        self.markers_file = os.environ.get("TREASURE_HUNTER_MARKERS", "markers.json")  # tests use their own file
+        self.markers_file = os.environ.get("TREASURE_HUNTER_MARKERS") or os.path.join(app_paths.DATA_DIR, "markers.json")  # tests use their own file
         self.current_location = None       # (lat, lon, label) from the search or own position
         self.route_thread = None
         self.last_route = None             # {'mode', 'points', 'line', 'distance', 'duration'}
         self.border_fetcher_threads = []
-        self.url_fetcher_threads = {}
+        self.url_fetcher_threads = set()   # running fetchers, see _start_fetcher
         self.tile_cache_server = None
         self.tile_download_thread = None
         self.download_progress = None
@@ -293,8 +351,56 @@ class TreasureHunterApp(QMainWindow):
         self.init_ui()
         self.request_add_marker_dialog.connect(self.show_add_marker_dialog)
         self.add_log("Anwendung gestartet.")
-        self.add_log("Entwicklerkonsole aktiv auf http://localhost:8888")
+        if not app_paths.FROZEN:
+            self.add_log("Entwicklerkonsole aktiv auf http://localhost:8888")
         self.load_markers()
+        self.update_thread = None
+        self.pending_update = None          # (manifest, path) of a checked setup that is ready to install
+        self.update_now = False     # the user wants it right away, with a restart of the app
+        if updater.can_install() and self.auto_update.isChecked():
+            QTimer.singleShot(5000, self.check_for_updates)
+
+    # ------------------------------------------------------------------ updates
+
+    def set_auto_update(self, on):
+        self.settings.setValue("app/auto_update", "true" if on else "false")
+        if on:
+            self.check_for_updates()
+
+    def check_for_updates(self, asked=False):
+        """Looks for a newer release and loads it in the background; tells the result only if asked."""
+        if self.update_thread and self.update_thread.isRunning():
+            return
+        self.update_thread = updater.UpdateThread(self)
+        self.update_thread.ready.connect(self.on_update_ready)
+        self.update_thread.nothing.connect(lambda: self.add_log("Kein neueres Update vorhanden."))
+        self.update_thread.failed.connect(lambda m: self.add_log(f"Update nicht möglich: {m}"))
+        if asked:
+            self.statusBar().showMessage("Suche nach Updates …", 4000)
+            self.update_thread.nothing.connect(
+                lambda: self.statusBar().showMessage(f"Version {VERSION} ist aktuell.", 6000))
+            self.update_thread.failed.connect(lambda m: self.statusBar().showMessage(f"Update nicht möglich: {m}", 8000))
+        self.update_thread.start()
+
+    def on_update_ready(self, manifest, path):
+        self.pending_update = (manifest, path)
+        self.update_button.setText(f"Update {manifest['version']} installieren")
+        self.update_button.setToolTip("Startet die App neu. Marker, Einstellungen und Kartenausschnitt bleiben erhalten."
+                                      + (" Sonst wird es beim Beenden installiert." if self.auto_update.isChecked() else ""))
+        self.update_button.show()
+        self.add_log(f"Update {manifest['version']} geladen und geprüft.")
+
+    def install_update_now(self):
+        lost = []
+        if self.tile_download_thread and self.tile_download_thread.isRunning():
+            lost.append("Der laufende Offline-Download wird abgebrochen.")
+        if self.last_route:
+            lost.append("Die angezeigte Route muss danach neu berechnet werden.")
+        if lost and QMessageBox.question(self, "Update installieren", "\n".join(lost) + "\n\nJetzt installieren?") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        self.update_now = True
+        self.close()
 
     # ------------------------------------------------------------------ layout
 
@@ -309,7 +415,7 @@ class TreasureHunterApp(QMainWindow):
         # (tile_cache/), so visited areas also work offline.
         tile_proxy = None
         try:
-            cache_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tile_cache")
+            cache_dir = os.path.join(app_paths.DATA_DIR, "tile_cache")
             self.tile_cache_server = TileCacheServer(terrain_data, cache_dir)
             self.tile_cache_server.start()
             tile_proxy = self.tile_cache_server.proxy_info
@@ -346,7 +452,11 @@ class TreasureHunterApp(QMainWindow):
             enabled_ids=json.loads(s.value("terrain/enabled_ids", "[]")),
             opacity=int(s.value("terrain/opacity", 100)),
             compare=str(s.value("terrain/compare", "false")).lower() == "true",
-            compare_side=str(s.value("terrain/compare_side", "right")))
+            compare_side=str(s.value("terrain/compare_side", "right")),
+            brightness=int(s.value("terrain/brightness", 100)),
+            monuments=s.value("terrain/monuments", "false") == "true")
+        self.terrain_panel.monuments_toggled.connect(self.set_country_monuments)
+        self.terrain_panel.brightness.changed.connect(self.set_terrain_brightness)
         self.terrain_panel.opacity_changed.connect(self.set_terrain_opacity)
         self.terrain_panel.selection_changed.connect(self.set_terrain_selection)
         self.terrain_panel.zoom_requested.connect(
@@ -356,7 +466,9 @@ class TreasureHunterApp(QMainWindow):
 
         self.map_panel = MapPanel(border_fetcher.get_country_list(), self.terrain_panel,
                                   base_map=s.value("map/base", "OpenStreetMap"),
-                                  favorites=json.loads(s.value("borders/favorites", "[]")))
+                                  favorites=json.loads(s.value("borders/favorites", "[]")),
+                                  hidden_labels=json.loads(s.value("map/hidden_labels", "[]")))
+        self.map_panel.labels.hidden_changed.connect(self.set_hidden_labels)
         self.map_panel.favorites_changed.connect(lambda favs: self.settings.setValue("borders/favorites", json.dumps(favs)))
         self.map_panel.base_map_changed.connect(self.set_base_map)
         self.map_panel.countries_toggled.connect(self.toggle_country_borders)
@@ -387,13 +499,17 @@ class TreasureHunterApp(QMainWindow):
         self.navigator_panel.clear_requested.connect(self.clear_route)
 
         self.analysis_panel = AnalysisPanel(int(s.value("analysis/opacity", 85)), self.terrain_panel.opacity.value(),
-                                            view=s.value("analysis/view", ""))
+                                            view=s.value("analysis/view", ""),
+                                            lidar_brightness=self.terrain_panel.brightness.slider.value())
         self.analysis_panel.view_changed.connect(self.set_analysis_view)
         self.analysis_panel.opacity_changed.connect(self.set_analysis_opacity)
         # LiDAR mirror in the analysis tab: ticks and opacity go to the main list, and back.
         self.analysis_panel.lidar.toggled.connect(self._toggle_lidar_from_analysis)
         self.analysis_panel.lidar.opacity_changed.connect(self.terrain_panel.opacity.setValue)
         self.terrain_panel.opacity.valueChanged.connect(self.analysis_panel.lidar.set_opacity)
+        # Both sliders show the same value; setting an unchanged value sends nothing, so this cannot loop.
+        self.analysis_panel.lidar.brightness.changed.connect(self.terrain_panel.brightness.slider.setValue)
+        self.terrain_panel.brightness.changed.connect(self.analysis_panel.lidar.brightness.slider.setValue)
         self._view_bounds = None
 
         self.offline_panel = OfflinePanel()
@@ -487,12 +603,28 @@ class TreasureHunterApp(QMainWindow):
         lay.addWidget(self.busy)
         lay.addStretch()
 
+        self.update_button = QPushButton()
+        self.update_button.setObjectName("primary")
+        self.update_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_button.clicked.connect(self.install_update_now)
+        self.update_button.hide()
+        lay.addWidget(self.update_button)
+
         more = icon_button('more', "Mehr")
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more.setStyleSheet("QToolButton::menu-indicator { image: none; }")
         menu = QMenu(more)
         menu.addAction("Log anzeigen", lambda: self.log_button.toggle())
-        menu.addAction("Entwicklerwerkzeuge der Karte öffnen", self.open_remote_debugger)
+        if not app_paths.FROZEN:
+            menu.addAction("Entwicklerwerkzeuge der Karte öffnen", self.open_remote_debugger)
+        menu.addSeparator()
+        if updater.can_install():
+            menu.addAction("Nach Updates suchen", lambda: self.check_for_updates(asked=True))
+            self.auto_update = menu.addAction("Updates automatisch installieren")
+            self.auto_update.setCheckable(True)
+            self.auto_update.setChecked(self.settings.value("app/auto_update", "true") == "true")
+            self.auto_update.toggled.connect(self.set_auto_update)
+        menu.addAction(f"Version {VERSION}").setEnabled(False)
         more.setMenu(menu)
         lay.addWidget(more)
         return header
@@ -588,18 +720,19 @@ class TreasureHunterApp(QMainWindow):
                 self.map_widget.run_js(f"window.setView({lat}, {lon}, {zoom});")
             except (ValueError, TypeError):
                 pass
+        self.set_hidden_labels(self.map_panel.labels.hidden())
         self.set_base_map(s.value("map/base", "OpenStreetMap"))
         self.draw_all_markers_on_map()
         self.map_widget.run_js(f"window.setTerrainSelection({json.dumps(self.terrain_panel.disabled_ids())});")
         self.set_terrain_opacity(self.terrain_panel.opacity.value())
+        self.set_terrain_brightness(self.terrain_panel.brightness.slider.value())
         self.set_compare_side('left' if self.terrain_panel.compare_side.currentIndex() == 0 else 'right')
         self.set_compare_mode(self.terrain_panel.compare.isChecked())
         self.set_analysis_opacity(self.analysis_panel.opacity.value())
         if self.analysis_panel.current_view():
             self.set_analysis_view(self.analysis_panel.current_view())
         self.update_active_info()
-        if self.sites_panel.monuments.isChecked():
-            self.set_monuments(True)
+        self.sync_monuments()
         # The overlay is always on; which layers it shows is decided only by the LiDAR selection.
         self.map_widget.run_js("window.setTerrainAutoMode(true);")
 
@@ -636,7 +769,7 @@ class TreasureHunterApp(QMainWindow):
         if self._heights is None:
             self._heights = dem_analysis.HeightSource(
                 ANALYSIS_LAYERS['ana_combo']['url'],
-                os.path.join(os.path.dirname(os.path.abspath(__file__)), "tile_cache", "_heights"), requests.Session())
+                os.path.join(app_paths.DATA_DIR, "tile_cache", "_heights"), requests.Session())
         self._height_thread = HeightThread(self._heights, *self._cursor)
         self._height_thread.ready.connect(
             lambda h: self.height_label.setText(f"Höhe {h:,.0f} m".replace(',', '.') if h is not None else ""))
@@ -660,6 +793,10 @@ class TreasureHunterApp(QMainWindow):
     def set_compare_side(self, side):
         self.settings.setValue("terrain/compare_side", side)
         self.map_widget.run_js(f"window.setCompareSide('{side}');")
+
+    def set_terrain_brightness(self, value):
+        self.settings.setValue("terrain/brightness", value)
+        self.map_widget.run_js(f"window.setTerrainBrightness({value});")
 
     def set_terrain_opacity(self, value):
         self.settings.setValue("terrain/opacity", value)
@@ -702,14 +839,15 @@ class TreasureHunterApp(QMainWindow):
         analysis = analysis.replace(' (empfohlen)', '')
         if analysis and zoom < 13:
             analysis += ' – ab Zoom 13 sichtbar'
+        shown_monuments = self.monument_countries()[1]
         info = {'lidar': lidar, 'analysis': analysis,
-                'monuments': 'Bodendenkmäler Bayern' if self.sites_panel.monuments.isChecked() else '',
+                'monuments': 'Bodendenkmäler ' + ', '.join(shown_monuments) if shown_monuments else '',
                 'sites': shown.replace(' auf der Karte', '') if shown else ''}
         self.map_widget.run_js(f"window.setActiveInfo({json.dumps(info, ensure_ascii=False)});")
 
     def set_terrain_selection(self, enabled_ids):
         self.settings.setValue("terrain/enabled_ids", json.dumps(enabled_ids))
-        self.update_active_info()
+        self.sync_monuments()
         # Deferred: the change may come from a tick in the mirror list itself, which must not be rebuilt
         # while Qt is still inside that item's change signal.
         QTimer.singleShot(0, self.update_lidar_here)
@@ -718,7 +856,28 @@ class TreasureHunterApp(QMainWindow):
 
     def set_monuments(self, on):
         self.settings.setValue("map/monuments", "true" if on else "false")
-        self.map_widget.run_js(f"window.setMonumentLayer({str(on).lower()});")
+        self.sync_monuments()
+
+    def set_country_monuments(self, on):
+        """The button in the LiDAR section: registered sites of the countries ticked there."""
+        self.settings.setValue("terrain/monuments", "true" if on else "false")
+        self.sync_monuments()
+
+    def monument_countries(self):
+        """(countries for the page, their German names); Bavaria has its own layer and its own tick as well."""
+        ids = self.terrain_panel.enabled_ids()
+        on = self.terrain_panel.monuments.isChecked()
+        codes = monuments.countries_of(ids) if on else []
+        names = [monuments.NAMES[c] for c in codes]
+        if self.sites_panel.monuments.isChecked() or (on and 'DE-BY' in ids):
+            names.append('Bayern')
+        return codes, names
+
+    def sync_monuments(self):
+        codes, names = self.monument_countries()
+        self.terrain_panel.set_monument_countries(names)
+        self.map_widget.run_js(f"window.setMonumentCountries({json.dumps(codes)});")
+        self.map_widget.run_js(f"window.setMonumentLayer({str('Bayern' in names).lower()});")
         self.update_active_info()
 
     def set_analysis_view(self, kind):
@@ -736,6 +895,10 @@ class TreasureHunterApp(QMainWindow):
         self.sites_panel.set_shown(len(chosen))
         self.map_widget.run_js(f"window.setSites({json.dumps(site_catalogue.for_map(chosen), ensure_ascii=False)});")
         self.update_active_info()
+
+    def set_hidden_labels(self, groups):
+        self.settings.setValue("map/hidden_labels", json.dumps(groups))
+        self.map_widget.run_js(f"window.setLabelGroups({json.dumps(groups)});")
 
     def set_base_map(self, name):
         self.settings.setValue("map/base", name)
@@ -792,30 +955,31 @@ class TreasureHunterApp(QMainWindow):
     def open_remote_debugger(self):
         webbrowser.open("http://localhost:8888")
 
+    def _start_fetcher(self, thread):
+        """Keeps the thread referenced until it has really finished: its result signal arrives while run()
+        is still returning, and dropping the last reference then makes Qt abort the whole app
+        ("QThread: Destroyed while thread is still running")."""
+        self.url_fetcher_threads.add(thread)
+        thread.finished.connect(lambda: self.url_fetcher_threads.discard(thread))
+        thread.start()
+
     def fetch_url_from_js(self, request_id, url):
         thread = UrlFetcherThread(request_id, url)
         thread.data_ready.connect(self.on_url_data_ready)
         thread.error.connect(self.on_url_fetch_error)
-        self.url_fetcher_threads[request_id] = thread
-        thread.start()
+        self._start_fetcher(thread)
 
     def fetch_text_from_js(self, request_id, url):
         thread = TextFetcherThread(request_id, url)
         thread.done.connect(lambda rid, text: self.map_widget.run_js(f"window.onTextFetched('{rid}', {json.dumps(text)});"))
-        thread.finished.connect(lambda: self.url_fetcher_threads.pop(request_id, None))
-        self.url_fetcher_threads[request_id] = thread
-        thread.start()
+        self._start_fetcher(thread)
 
     def on_url_data_ready(self, request_id, data):
         self.map_widget.run_js(f"window.onDataFetched('{request_id}', {json.dumps(data)});")
-        if request_id in self.url_fetcher_threads:
-            del self.url_fetcher_threads[request_id]
 
     def on_url_fetch_error(self, request_id, error_msg):
         self.add_log(f"Proxy Error for request {request_id}: {error_msg}")
         self.map_widget.run_js(f"window.onDataFetchError('{request_id}', {json.dumps(error_msg)});")
-        if request_id in self.url_fetcher_threads:
-            del self.url_fetcher_threads[request_id]
 
     def add_log(self, message):
         self.log_console.append(message)
@@ -987,8 +1151,10 @@ class TreasureHunterApp(QMainWindow):
 
     def save_markers(self):
         try:
-            with open(self.markers_file, 'w', encoding='utf-8') as f:
+            # Written next to it and then swapped, so a crash never leaves half a file.
+            with open(self.markers_file + '.tmp', 'w', encoding='utf-8') as f:
                 json.dump(self.markers, f, indent=4, ensure_ascii=False)
+            os.replace(self.markers_file + '.tmp', self.markers_file)
         except IOError as e:
             QMessageBox.critical(self, "Speicherfehler", f"Fehler beim Speichern der Marker: {e}")
 
@@ -1315,11 +1481,15 @@ class TreasureHunterApp(QMainWindow):
                 thread.wait()
 
         # Stop all URL fetcher threads
-        for request_id, thread in list(self.url_fetcher_threads.items()):
+        for thread in list(self.url_fetcher_threads):
             if thread.isRunning():
-                thread.stop()
+                if hasattr(thread, 'stop'):
+                    thread.stop()
                 thread.wait()
 
+        if self.update_thread and self.update_thread.isRunning():
+            self.update_thread.requestInterruption()  # main() ends the process hard, a slow request may be left
+            self.update_thread.wait(2000)
         if self.tile_download_thread and self.tile_download_thread.isRunning():
             self.tile_download_thread.stop()
             self.tile_download_thread.wait()
@@ -1340,13 +1510,21 @@ def main():
     app.setFont(QFont(theme.UI_FONT, 10))
     app.setStyleSheet(theme.stylesheet())
     window = TreasureHunterApp()
+    windows_ends = []  # no setup while Windows shuts down: it would be cut off halfway
+    app.commitDataRequest.connect(lambda *_: windows_ends.append(True))
     if closed:
         window.add_log(f"{closed} hängende Treasure-Hunter-Prozesse beendet.")
     # Maximised, so the window always fits the screen (a fixed 900 px height ran off 1536x864 laptops).
     window.showMaximized()
     code = app.exec()
     # Hard exit: lingering worker threads (downloads, slow tile requests) must not keep a zombie alive.
+    window.settings.sync()
     process_guard.end_own_children()
+    if window.pending_update and not windows_ends and (window.update_now or window.auto_update.isChecked()):
+        try:
+            updater.start_setup(window.pending_update[1], window.pending_update[0], relaunch=window.update_now)
+        except Exception as e:  # stays on the old version and tries again next time
+            print(f"Update nicht gestartet: {e}", file=sys.stderr)
     os._exit(code)
 
 

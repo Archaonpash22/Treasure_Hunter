@@ -25,7 +25,7 @@ _MT = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'
 
 terrain_layers = {
     # Planning Authority LiDAR DTM 1 m 2012 (WCS heights, hillshade computed locally).
-    'mt_dtm1': {
+    'mt_dtm1b': {
         'type': 'dem_wcs',
         'url': 'https://malta.coverage.wetransform.eu/dtm_1m_2012/ows',
         'options': {
@@ -35,6 +35,10 @@ terrain_layers = {
                         32: 'dtm_1m_2012_32'},
             'subsetAxes': ['E', 'N'],
             'scaleAxes': ['X', 'Y'],
+            # The service labels ED50 coordinates as WGS84: its heights lie 54 m too far east and 197 m too
+            # far north (measured 2026-12-28 against the 2018 model). Web-Mercator metres:
+            'offset': [66.5, 243.0],
+            'margin': 8,
             'validRange': [-50, 300],
             'tileSize': 512,
             'retryBlank': False,
@@ -62,14 +66,14 @@ for _info in terrain_layers.values():
 
 layer_logic = {
     "malta": {
-        "11": ['mt_dtm1', 'mt_glo30'],
+        "11": ['mt_dtm1b', 'mt_glo30'],
         "0": ['mt_glo30'],
     }
 }
 
 country = {'id': 'MT', 'name': 'Malta'}
 base_relief = {'layers': ['mt_glo30'], 'name': 'Grundrelief', 'resolution': '30 m', 'source': 'Copernicus via Mapterhorn'}
-_DTM = {'layers': ['mt_dtm1'], 'resolution': '1 m', 'source': 'Planning Authority LiDAR DTM 2012 (ERDF156), WCS'}
+_DTM = {'layers': ['mt_dtm1b'], 'resolution': '1 m', 'source': 'Planning Authority LiDAR DTM 2012 (ERDF156), WCS'}
 regions = [
     {'id': 'MT-COM', 'name': 'Comino (Kemmuna)', **_DTM},
     {'id': 'MT-GOZ', 'name': 'Gozo (Għawdex)', **_DTM},
